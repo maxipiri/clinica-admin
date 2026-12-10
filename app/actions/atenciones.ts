@@ -445,7 +445,7 @@ export async function createAppointment(
           dentist_pay_mode: d.dentist_pay_mode || null,
           dentist_pct: d.dentist_pay_mode === "commission" ? d.dentist_pct ?? null : null,
           dentist_fixed: d.dentist_pay_mode === "fixed" ? d.dentist_fixed ?? null : null,
-          crown_qty: d.category === "implant" ? d.crown_qty ?? null : null,
+          crown_qty: d.category === "implant" || d.category === "prosthesis" ? d.crown_qty ?? null : null,
         })
         .select("id")
         .single();
@@ -617,7 +617,10 @@ export async function updateAppointment(
           parsed.data.dentist_pay_mode === "commission" ? parsed.data.dentist_pct ?? null : null,
         dentist_fixed:
           parsed.data.dentist_pay_mode === "fixed" ? parsed.data.dentist_fixed ?? null : null,
-        crown_qty: parsed.data.category === "implant" ? parsed.data.crown_qty ?? null : null,
+        crown_qty:
+          parsed.data.category === "implant" || parsed.data.category === "prosthesis"
+            ? parsed.data.crown_qty ?? null
+            : null,
       })
       .eq("id", id);
 
