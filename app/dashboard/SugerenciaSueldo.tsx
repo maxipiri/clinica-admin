@@ -84,7 +84,7 @@ export function SugerenciaSueldo({ production, profit }: { production: number; p
             </span>
           </div>
           <div className="flex justify-between border-t border-border pt-2">
-            <span className="text-muted-foreground">Ganancia real (sin tocar)</span>
+            <span className="text-muted-foreground">Le queda a la clínica (sin tocar)</span>
             <span className="font-mono">
               <Monto k="maxi" value={profit} />
             </span>

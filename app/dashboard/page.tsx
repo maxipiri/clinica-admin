@@ -73,14 +73,16 @@ export default async function DashboardPage({
   ]);
   const name = monthName(month);
 
+  // Vista simple: se parte de lo que DE VERDAD pagaron los pacientes
+  const abonos = summary.paid - summary.paid_full;
   const lines = [
-    { label: "Producción (atenciones realizadas)", value: summary.production, strong: false },
-    { label: "Pago a dentistas", value: -summary.dentists || 0 },
+    { label: "Pagaron los pacientes", value: summary.paid },
+    { label: `Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, value: -summary.card_fees || 0 },
+    { label: "Doctoras (su % de lo pagado)", value: -summary.paid_dentists || 0 },
     { label: "Laboratorio", value: -summary.lab || 0 },
     { label: "Insumos", value: -summary.supplies || 0 },
-    { label: "Gastos", value: -summary.expenses || 0 },
-    { label: `Comisión máquina (débito/crédito ${CARD_FEE_LABEL})`, value: -summary.card_fees || 0 },
-  ];
+    { label: "Gastos (fijos y otros)", value: -summary.expenses || 0 },
+  ].filter((l, i) => i !== 4 || l.value !== 0); // "Insumos" solo si hay
   const pendingRecurring = recurring.filter((r) => r.active && !r.loaded);
   const montoKeys = [
     "ganancia",
@@ -104,7 +106,7 @@ export default async function DashboardPage({
             Resultado del mes
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            Lo que realmente gana la clínica: producción menos dentistas, laboratorio, insumos, gastos y comisión de la máquina.
+            Lo que pagaron los pacientes y lo que le queda a la clínica después de pagar todo.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -129,40 +131,47 @@ export default async function DashboardPage({
         </div>
       </div>
 
-      {/* Ganancia + cobrado */}
+      {/* Lo pagado, lo que queda y lo que falta */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="md:col-span-1 p-5 rounded-xl border border-border bg-card">
+        <div className="p-5 rounded-xl border border-border bg-card">
           <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ganancia real · {name}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">1 · Pagaron los pacientes</p>
+            <OjoMonto k="caja" className="-mt-1.5 -mr-1.5" />
+          </div>
+          <p className="text-2xl font-bold text-foreground mt-1"><Monto k="caja" value={summary.paid} /></p>
+          <p className="text-xs text-muted-foreground mt-1">
+            <Monto k="caja" value={summary.paid_full} /> pagadas completas
+            {abonos > 0 && (
+              <>
+                {" "}+ <Monto k="caja" value={abonos} /> en abonos
+              </>
+            )}
+          </p>
+        </div>
+        <div className="p-5 rounded-xl border-2 border-emerald-200 bg-card">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">2 · Le queda a la clínica</p>
             <OjoMonto k="ganancia" className="-mt-1.5 -mr-1.5" />
           </div>
-          <p className={cn("text-3xl font-extrabold mt-1", summary.profit >= 0 ? "text-emerald-600" : "text-rose-600")}>
-            <Monto k="ganancia" value={summary.profit} />
+          <p className={cn("text-3xl font-extrabold mt-1", summary.clinic_keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
+            <Monto k="ganancia" value={summary.clinic_keeps} />
           </p>
-          <p className="text-xs text-muted-foreground mt-1">{summary.appointments_count} atenciones en el mes</p>
+          <p className="text-xs text-muted-foreground mt-1">Ya descontado: máquina, doctoras, laboratorio y gastos</p>
           {pendingRecurring.length > 0 && (
-            <p className="text-xs text-amber-600 mt-2">
-              Faltan cargar {pendingRecurring.length} gasto(s) fijo(s); la ganancia real será menor.
+            <p className="text-xs text-amber-600 mt-1">
+              Faltan cargar {pendingRecurring.length} gasto(s) fijo(s): quedará menos.
             </p>
           )}
         </div>
-        <div className="p-5 rounded-xl border border-border bg-card">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Entró a caja</p>
-            <OjoMonto k="caja" className="-mt-1.5 -mr-1.5" />
-          </div>
-          <p className="text-2xl font-bold text-foreground mt-1"><Monto k="caja" value={summary.collected} /></p>
-          <p className="text-xs text-muted-foreground mt-1">Abonos y pagos recibidos en {name.toLowerCase()}</p>
-        </div>
         <Link href="/cobranza" className="p-5 rounded-xl border border-border bg-card hover:shadow-md transition-shadow">
           <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Por cobrar de este mes</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">3 · Falta que paguen</p>
             <OjoMonto k="cobrar" className="-mt-1.5 -mr-1.5" />
           </div>
           <p className={cn("text-2xl font-bold mt-1", summary.pending_from_month > 0 ? "text-rose-600" : "text-foreground")}>
             <Monto k="cobrar" value={summary.pending_from_month} />
           </p>
-          <p className="text-xs text-primary mt-1 font-semibold">Ver lista de cobranza →</p>
+          <p className="text-xs text-primary mt-1 font-semibold">Ver quién debe →</p>
         </Link>
       </div>
 
@@ -171,7 +180,7 @@ export default async function DashboardPage({
           {/* Estado de resultado */}
           <div className="bg-card border border-border rounded-xl">
             <h2 className="px-4 py-2 font-bold text-foreground border-b border-border flex items-center justify-between">
-              Detalle del resultado <OjoMonto k="detalle" className="-mr-1.5" />
+              Cómo se llega a lo que le queda <OjoMonto k="detalle" className="-mr-1.5" />
             </h2>
             <div className="px-4 py-3 space-y-1.5 text-sm">
               {lines.map((l) => (
@@ -183,11 +192,17 @@ export default async function DashboardPage({
                 </div>
               ))}
               <div className="flex justify-between border-t border-border pt-2 mt-2 text-base font-bold">
-                <span>Ganancia real</span>
-                <span className={cn("font-mono", summary.profit >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                  <Monto k="detalle" value={summary.profit} />
+                <span>Le queda a la clínica</span>
+                <span className={cn("font-mono", summary.clinic_keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                  <Monto k="detalle" value={summary.clinic_keeps} />
                 </span>
               </div>
+              {summary.pending_from_month > 0 && (
+                <p className="text-xs text-muted-foreground pt-2">
+                  Cuando paguen los <Monto k="detalle" value={summary.pending_from_month} /> que faltan, a la clínica le quedaría en
+                  total cerca de <b><Monto k="detalle" value={summary.profit} /></b> (la parte de la doctora se suma a medida que pagan).
+                </p>
+              )}
             </div>
           </div>
 
@@ -202,11 +217,11 @@ export default async function DashboardPage({
                     <span className="ml-auto text-xs font-normal text-muted-foreground">{c.count}</span>
                     <OjoMonto k={`cat-${c.category}`} className="-my-1 -mr-2" />
                   </p>
-                  <p className="text-xs text-muted-foreground mt-2">Producción</p>
-                  <p className="font-mono font-semibold"><Monto k={`cat-${c.category}`} value={c.production} /></p>
-                  <p className="text-xs text-muted-foreground mt-1">Ganancia clínica</p>
-                  <p className={cn("font-mono font-semibold", c.profit >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                    <Monto k={`cat-${c.category}`} value={c.profit} />
+                  <p className="text-xs text-muted-foreground mt-2">Pagaron</p>
+                  <p className="font-mono font-semibold"><Monto k={`cat-${c.category}`} value={c.paid} /></p>
+                  <p className="text-xs text-muted-foreground mt-1">Le queda a la clínica</p>
+                  <p className={cn("font-mono font-semibold", c.keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                    <Monto k={`cat-${c.category}`} value={c.keeps} />
                   </p>
                 </div>
               );
@@ -243,7 +258,7 @@ export default async function DashboardPage({
         </div>
 
         <div className="space-y-4">
-          <SugerenciaSueldo production={summary.production} profit={summary.profit} />
+          <SugerenciaSueldo production={summary.production} profit={summary.clinic_keeps} />
           <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
           <GastosFijosClient month={month} monthName={name} items={recurring} />
 

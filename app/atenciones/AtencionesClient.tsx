@@ -71,7 +71,9 @@ type ModalState =
 function totals(list: Appointment[]) {
   const billed = list.reduce((s, a) => s + a.amount, 0);
   const collected = list.reduce((s, a) => s + a.paid_amount, 0);
-  return { billed, collected, pending: Math.max(0, billed - collected), count: list.length };
+  // Lo que le queda a la clínica de lo pagado (ya sin doctora, laboratorio, insumos ni máquina)
+  const keeps = list.reduce((s, a) => s + a.paid_clinic_share, 0);
+  return { billed, collected, keeps, pending: Math.max(0, billed - collected), count: list.length };
 }
 
 /** "mar 15 nov" a partir de "2026-11-15" (sin desfase de zona horaria). */
@@ -317,17 +319,23 @@ export function AtencionesClient({
           </p>
           <EyeToggle hidden={!!hidden.total} onClick={() => toggleHidden("total")} className="-mt-1 -mr-1" />
         </div>
-        <div className="grid grid-cols-3 gap-3 mt-2">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-2">
           <div>
-            <p className="text-xs text-muted-foreground">Total realizado</p>
+            <p className="text-xs text-muted-foreground">Valor de las atenciones</p>
             <p className="text-lg sm:text-xl font-bold text-foreground">{money("total", general.billed)}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Efectivamente cobrado</p>
-            <p className="text-lg sm:text-xl font-bold text-emerald-600">{money("total", general.collected)}</p>
+            <p className="text-xs text-muted-foreground">Pagaron</p>
+            <p className="text-lg sm:text-xl font-bold text-foreground">{money("total", general.collected)}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Saldo por cobrar</p>
+            <p className="text-xs text-muted-foreground">Le queda a la clínica</p>
+            <p className={cn("text-lg sm:text-xl font-bold", general.keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
+              {money("total", general.keeps)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Falta que paguen</p>
             <p className={cn("text-lg sm:text-xl font-bold", general.pending > 0 ? "text-rose-600" : "text-foreground")}>
               {money("total", general.pending)}
             </p>
@@ -509,28 +517,30 @@ export function AtencionesClient({
                       <span>Dentista: <strong className="text-foreground">{a.dentist_name}</strong></span>
                     </div>
 
-                    {(a.category !== "general" || a.lab_cost > 0 || a.supplies_cost > 0) && (
+                    {/* De lo que pagó el paciente: a quién va cada parte (igual que la liquidación) */}
+                    {a.paid_amount > 0 ? (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span>
+                          {a.dentist_name}: {formatCLP(a.paid_dentist_pay)}
+                          {a.effective_pay_mode === "fixed" ? " (fijo)" : ""}
+                        </span>
                         {a.lab_cost > 0 && (
                           <span>
-                            {a.category === "implant" && a.crown_qty
-                              ? `Coronas (${a.crown_qty}): `
-                              : "Lab: "}
+                            {a.category === "implant" && a.crown_qty ? `Coronas (${a.crown_qty}): ` : "Lab: "}
                             {formatCLP(a.lab_cost)}
                           </span>
                         )}
                         {a.supplies_cost > 0 && <span>Insumos: {formatCLP(a.supplies_cost)}</span>}
+                        {a.card_fee > 0 && <span>Máquina: {formatCLP(a.card_fee)}</span>}
                         <span>
-                          {a.dentist_name}: {formatCLP(a.dentist_pay)}
-                          {a.effective_pay_mode === "fixed" ? " (fijo)" : ""}
-                        </span>
-                        <span>
-                          Ganancia clínica:{" "}
-                          <strong className={a.clinic_profit >= 0 ? "text-emerald-600" : "text-rose-600"}>
-                            {formatCLP(a.clinic_profit)}
+                          Le queda a la clínica:{" "}
+                          <strong className={a.paid_clinic_share >= 0 ? "text-emerald-600" : "text-rose-600"}>
+                            {formatCLP(a.paid_clinic_share)}
                           </strong>
                         </span>
                       </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Aún no paga nada.</p>
                     )}
                   </div>
 
