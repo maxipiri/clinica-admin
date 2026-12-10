@@ -59,7 +59,7 @@ export function SugerenciaSueldo({ production, profit }: { production: number; p
       {!collapsed && (
         <div className="p-4 space-y-2 text-sm">
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Ventas del mes (atenciones realizadas)</span>
+            <span className="text-muted-foreground">Pagaron los pacientes este mes</span>
             <span className="font-mono">
               <Monto k="maxi" value={production} />
             </span>
