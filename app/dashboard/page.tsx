@@ -25,6 +25,7 @@ import { CATEGORIES } from "@/app/atenciones/categories";
 import { GastosFijosClient } from "./GastosFijosClient";
 import { GastosClient } from "./GastosClient";
 import { PanelPlegable } from "@/components/Plegable";
+import { CARD_FEE_LABEL } from "@/lib/card-fee";
 import { MontosProvider, Monto, OjoMonto, OjoTodos } from "@/components/MontosPrivados";
 
 export const metadata: Metadata = {
@@ -77,6 +78,7 @@ export default async function DashboardPage({
     { label: "Laboratorio", value: -summary.lab || 0 },
     { label: "Insumos", value: -summary.supplies || 0 },
     { label: "Gastos", value: -summary.expenses || 0 },
+    { label: `Comisión máquina (débito/crédito ${CARD_FEE_LABEL})`, value: -summary.card_fees || 0 },
   ];
   const pendingRecurring = recurring.filter((r) => r.active && !r.loaded);
   const montoKeys = [
@@ -100,7 +102,7 @@ export default async function DashboardPage({
             Resultado del mes
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            Lo que realmente gana la clínica: producción menos dentistas, laboratorio, insumos y gastos.
+            Lo que realmente gana la clínica: producción menos dentistas, laboratorio, insumos, gastos y comisión de la máquina.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
