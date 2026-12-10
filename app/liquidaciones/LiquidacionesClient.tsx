@@ -194,24 +194,14 @@ export function LiquidacionesClient({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-2.5 rounded-lg bg-card border border-border">
-                <span className="text-muted-foreground block">Pagado en el mes</span>
+                <span className="text-muted-foreground block">Pagaron los pacientes este mes</span>
                 <span className="font-bold text-foreground text-sm">{formatCLP(preview.gross_total)}</span>
               </div>
-              {preview.commission_base === "net" && (
-                <div className="p-2.5 rounded-lg bg-card border border-border">
-                  <span className="text-muted-foreground block">Costo Laboratorio</span>
-                  <span className="font-bold text-rose-600 text-sm">− {formatCLP(preview.lab_discounts)}</span>
-                </div>
-              )}
               <div className="p-2.5 rounded-lg bg-card border border-border">
-                <span className="text-muted-foreground block">Base Imponible</span>
-                <span className="font-bold text-foreground text-sm">{formatCLP(preview.net_base)}</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-card border border-border">
-                <span className="text-muted-foreground block">Atenciones con pagos este mes</span>
-                <span className="font-bold text-foreground text-sm">{preview.appointments.length} atenciones</span>
+                <span className="text-muted-foreground block">Tratamientos con pagos este mes</span>
+                <span className="font-bold text-foreground text-sm">{preview.appointments.length}</span>
               </div>
             </div>
 
@@ -273,8 +263,9 @@ export function LiquidacionesClient({
                   </tfoot>
                 </table>
                 <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">
-                  Se liquida lo que los pacientes pagaron en el mes. Si un tratamiento se abonó, aquí va la parte de ese abono;
-                  el resto se liquida el mes en que paguen el saldo.
+                  Se liquida lo que los pacientes pagaron en el mes. Prótesis: la parte completa de la doctora entra el mes
+                  en que se termina de pagar (los abonos no se liquidan). Otros tratamientos abonados: se liquida la parte
+                  de cada pago.
                 </p>
               </div>
             )}
