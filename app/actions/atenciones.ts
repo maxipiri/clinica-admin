@@ -8,6 +8,7 @@ import {
   computeDentistPay,
   computeClinicProfit,
   effectivePayMode,
+  shareOfPayment,
   type PayMode,
 } from "@/lib/dentist-pay";
 
@@ -32,6 +33,10 @@ export type AppointmentPayment = {
   amount: number;
   payment_method: string;
   description: string;
+  /** Parte de este pago que le toca a la doctora (se liquida en el mes del pago) */
+  dentist_share: number;
+  /** Comisión de la máquina de este pago (débito/crédito) */
+  card_fee: number;
 };
 
 /** Fecha de hoy en Chile (YYYY-MM-DD), no en UTC. */
@@ -85,6 +90,8 @@ export type Appointment = {
   commission_base: "gross" | "net";
   /** Reparto sobre lo que el paciente YA pagó (igual que en Liquidaciones) */
   paid_dentist_pay: number;
+  /** Lo que deja la atención completa a la clínica: valor - doctora - lab - insumos - máquina (hasta ahora) */
+  clinic_total: number;
   /** Comisión de la máquina por los abonos con débito/crédito (ya descontada de paid_clinic_share) */
   card_fee: number;
   paid_clinic_share: number;
@@ -194,18 +201,8 @@ export async function getAppointments(filters?: {
         dentist_fixed: a.dentist_fixed,
       };
       const dentist_pay = computeDentistPay(costs, d);
-      // Liquidaciones calcula sobre lo efectivamente cobrado: mismo cálculo aquí
-      const paid_dentist_pay = computeDentistPay({ ...costs, base: a.paid_amount }, d);
-      const card_fee = ((a.cash_movements ?? []) as any[])
-        .filter((m) => !m.voided_at && m.type === "income")
-        .reduce((s, m) => s + cardFee(m.amount, m.payment_method), 0);
-      return {
-      ...a,
-      category: a.category ?? "general",
-      lab_cost: a.lab_cost ?? 0,
-      supplies_cost: a.supplies_cost ?? 0,
-      dentist_pct: costs.dentist_pct,
-      payments: ((a.cash_movements ?? []) as any[])
+      // Cada pago le da a la doctora su parte proporcional (igual que en Liquidaciones)
+      const payments = ((a.cash_movements ?? []) as any[])
         .filter((m) => !m.voided_at && m.type === "income")
         .map((m) => ({
           id: m.id,
@@ -213,8 +210,19 @@ export async function getAppointments(filters?: {
           amount: m.amount,
           payment_method: m.payment_method,
           description: m.description,
+          dentist_share: shareOfPayment(m.amount, a.amount, dentist_pay),
+          card_fee: cardFee(m.amount, m.payment_method),
         }))
-        .sort((x, y) => x.date.localeCompare(y.date)),
+        .sort((x, y) => x.date.localeCompare(y.date));
+      const paid_dentist_pay = payments.reduce((s, p) => s + p.dentist_share, 0);
+      const card_fee = payments.reduce((s, p) => s + p.card_fee, 0);
+      return {
+      ...a,
+      category: a.category ?? "general",
+      lab_cost: a.lab_cost ?? 0,
+      supplies_cost: a.supplies_cost ?? 0,
+      dentist_pct: costs.dentist_pct,
+      payments,
       cash_movements: undefined,
       effective_pay_mode: effectivePayMode(costs, d),
       dentist_pay,
@@ -223,6 +231,7 @@ export async function getAppointments(filters?: {
       commission_base: d.commission_base === "net" ? "net" : "gross",
       paid_dentist_pay,
       card_fee,
+      clinic_total: computeClinicProfit(a.amount, costs.lab_cost, costs.supplies_cost, dentist_pay) - card_fee,
       paid_clinic_share:
         computeClinicProfit(a.paid_amount, costs.lab_cost, costs.supplies_cost, paid_dentist_pay) - card_fee,
       patient_name: a.patients?.full_name ?? "Paciente",

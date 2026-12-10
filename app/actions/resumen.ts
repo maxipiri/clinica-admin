@@ -4,34 +4,30 @@ import { getClinicId } from "@/lib/supabase/clinic";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getAppointments, type TreatmentCategory } from "@/app/actions/atenciones";
+import { cardFee } from "@/lib/card-fee";
+import { computeDentistPay, shareOfPayment } from "@/lib/dentist-pay";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
 export type MonthSummary = {
   month: string; // YYYY-MM
-  appointments_count: number;
-  production: number; // valor de las atenciones realizadas en el mes
-  dentists: number; // pago a dentistas por esas atenciones
-  lab: number; // laboratorio
-  supplies: number; // insumos
-  expenses: number; // gastos del mes (caja), sin laboratorio ni liquidaciones
-  profit: number; // ganancia real = producción - dentistas - lab - insumos - gastos
-  collected: number; // ingresos que entraron a caja en el mes
-  card_fees: number; // comisión de la máquina por pagos con débito/crédito del mes
-  pending_from_month: number; // saldo por cobrar de las atenciones del mes
-  // ── Vista simple: SOLO lo que de verdad pagaron los pacientes ──
-  paid: number; // lo que pagaron (de las atenciones del mes)
-  paid_full: number; // de eso, atenciones pagadas completas
-  paid_dentists: number; // parte de las doctoras sobre lo pagado (igual que la liquidación)
-  clinic_keeps: number; // lo que le queda a la clínica = pagado - máquina - doctoras - lab - insumos - gastos
-  by_category: {
-    category: TreatmentCategory;
-    production: number;
-    profit: number;
-    count: number;
-    paid: number; // lo pagado en esa categoría
-    keeps: number; // lo que le queda a la clínica de lo pagado (ya con máquina, doctora, lab)
-  }[];
+  appointments_count: number; // atenciones hechas en el mes
+  production: number; // valor de las atenciones hechas en el mes
+  // ── Todo lo de abajo se cuenta por la FECHA EN QUE ENTRA LA PLATA ──
+  paid: number; // pagaron los pacientes en el mes (abonos y saldos, de cualquier atención)
+  paid_from_month: number; // de eso, de atenciones hechas este mes
+  paid_from_before: number; // de eso, saldos de atenciones de meses anteriores
+  other_income: number; // otros ingresos de caja (no de atenciones)
+  card_fees: number; // comisión de la máquina de los pagos del mes
+  dentists: number; // parte de las doctoras de los pagos del mes (igual que la liquidación)
+  lab: number; // laboratorio que se factura este mes (Cuentas por pagar)
+  supplies: number; // insumos de las atenciones del mes
+  expenses: number; // gastos del mes (fijos y otros), sin laboratorio ni liquidaciones
+  clinic_keeps: number; // lo que le queda a la clínica
+  collected: number; // todo lo que entró a caja en el mes
+  pending_from_month: number; // saldo pendiente de las atenciones de este mes
+  pending_all: number; // saldo pendiente de todas las atenciones
+  by_category: { category: TreatmentCategory; count: number; paid: number }[];
   expenses_by_category: { name: string; amount: number }[];
 };
 
@@ -61,18 +57,19 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     month,
     appointments_count: 0,
     production: 0,
+    paid: 0,
+    paid_from_month: 0,
+    paid_from_before: 0,
+    other_income: 0,
+    card_fees: 0,
     dentists: 0,
     lab: 0,
     supplies: 0,
     expenses: 0,
-    profit: 0,
-    collected: 0,
-    card_fees: 0,
-    pending_from_month: 0,
-    paid: 0,
-    paid_full: 0,
-    paid_dentists: 0,
     clinic_keeps: 0,
+    collected: 0,
+    pending_from_month: 0,
+    pending_all: 0,
     by_category: [],
     expenses_by_category: [],
   };
@@ -81,79 +78,124 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
 
-    // Todo en paralelo (antes era una consulta tras otra)
-    const [appts, { data: movs }, { data: labPays }, { data: settlements }] = await Promise.all([
-      getAppointments({ from: start, to: end }),
-      supabase
-        .from("cash_movements")
-        .select("id, type, amount, payment_method, cash_categories(name)")
-        .gte("date", start)
-        .lt("date", end)
-        .is("voided_at", null),
-      // Los egresos por pagos a laboratorio y liquidaciones de dentistas ya se cuentan
-      // en "laboratorio" y "dentistas" (por atención), así que no se suman dos veces.
-      supabase.from("lab_payments").select("cash_movement_id").not("cash_movement_id", "is", null),
-      supabase.from("dentist_settlements").select("cash_movement_id").not("cash_movement_id", "is", null),
-    ]);
+    const [appts, { data: movs }, { data: labPays }, { data: settlements }, { data: pays }, { data: labOrders }, { data: open }] =
+      await Promise.all([
+        // Atenciones hechas en el mes (cuántas, valor e insumos)
+        getAppointments({ from: start, to: end }),
+        // Caja del mes: gastos y otros ingresos
+        supabase
+          .from("cash_movements")
+          .select("id, type, amount, payment_method, appointment_id, cash_categories(name)")
+          .gte("date", start)
+          .lt("date", end)
+          .is("voided_at", null),
+        // Pagos a laboratorio y liquidaciones ya se cuentan aparte (no sumarlos dos veces)
+        supabase.from("lab_payments").select("cash_movement_id").not("cash_movement_id", "is", null),
+        supabase.from("dentist_settlements").select("cash_movement_id").not("cash_movement_id", "is", null),
+        // Pagos de pacientes que ENTRARON en el mes, con los datos de su atención
+        supabase
+          .from("cash_movements")
+          .select(
+            `amount, payment_method,
+             appointments_work!inner(id, date, amount, category, lab_cost, supplies_cost,
+               dentist_pay_mode, dentist_pct, dentist_fixed, voided_at,
+               dentists(pay_mode, fixed_fee, commission_pct, commission_base))`
+          )
+          .eq("type", "income")
+          .is("voided_at", null)
+          .not("appointment_id", "is", null)
+          .is("appointments_work.voided_at", null)
+          .gte("date", start)
+          .lt("date", end),
+        // Laboratorio que se factura este mes
+        supabase.from("lab_orders").select("lab_cost").eq("billing_month", start).is("voided_at", null),
+        // Saldos pendientes de todas las atenciones
+        supabase.from("appointments_work").select("amount, paid_amount").is("voided_at", null),
+      ]);
+
     const excluded = new Set([
       ...(labPays ?? []).map((r: any) => r.cash_movement_id),
       ...(settlements ?? []).map((r: any) => r.cash_movement_id),
     ]);
 
     let collected = 0;
+    let other_income = 0;
+    let card_fees = 0;
     let expenses = 0;
     const byExpense = new Map<string, number>();
     for (const m of (movs ?? []) as any[]) {
       if (m.type === "income") {
         collected += m.amount;
-      }
-      else if (!excluded.has(m.id)) {
+        if (!m.appointment_id) {
+          other_income += m.amount;
+          card_fees += cardFee(m.amount, m.payment_method);
+        }
+      } else if (!excluded.has(m.id)) {
         expenses += m.amount;
         const name = m.cash_categories?.name ?? "Sin categoría";
         byExpense.set(name, (byExpense.get(name) ?? 0) + m.amount);
       }
     }
 
-    const sum = (f: (a: (typeof appts)[number]) => number) => appts.reduce((s, a) => s + f(a), 0);
-    const production = sum((a) => a.amount);
-    const dentists = sum((a) => a.dentist_pay);
-    const lab = sum((a) => a.lab_cost);
-    const supplies = sum((a) => a.supplies_cost);
-    // Comisión de la máquina: la de los pagos de estas atenciones (igual que en Atenciones)
-    const card_fees = sum((a) => a.card_fee);
-    const paid = sum((a) => a.paid_amount);
-    const paid_full = sum((a) => (a.paid_amount >= a.amount ? a.amount : 0));
-    const paid_dentists = sum((a) => a.paid_dentist_pay);
+    let paid = 0;
+    let paid_from_month = 0;
+    let dentists = 0;
+    const paidByCat = new Map<string, number>();
+    for (const p of (pays ?? []) as any[]) {
+      const a = p.appointments_work;
+      if (!a) continue;
+      paid += p.amount;
+      if (a.date >= start && a.date < end) paid_from_month += p.amount;
+      card_fees += cardFee(p.amount, p.payment_method);
+      const d = {
+        pay_mode: a.dentists?.pay_mode ?? "commission",
+        fixed_fee: a.dentists?.fixed_fee ?? null,
+        commission_pct: Number(a.dentists?.commission_pct ?? 0),
+        commission_base: a.dentists?.commission_base ?? "gross",
+      };
+      const total = computeDentistPay(
+        {
+          base: a.amount,
+          lab_cost: a.lab_cost ?? 0,
+          supplies_cost: a.supplies_cost ?? 0,
+          dentist_pay_mode: a.dentist_pay_mode,
+          dentist_pct: a.dentist_pct != null ? Number(a.dentist_pct) : null,
+          dentist_fixed: a.dentist_fixed,
+        },
+        d
+      );
+      dentists += shareOfPayment(p.amount, a.amount, total);
+      const cat = a.category ?? "general";
+      paidByCat.set(cat, (paidByCat.get(cat) ?? 0) + p.amount);
+    }
+
+    const lab = ((labOrders ?? []) as any[]).reduce((s, o) => s + (o.lab_cost ?? 0), 0);
+    const supplies = appts.reduce((s, a) => s + a.supplies_cost, 0);
 
     const cats: TreatmentCategory[] = ["prosthesis", "implant", "endodontics", "orthodontics", "aesthetics", "general"];
-    const by_category = cats.map((category) => {
-      const list = appts.filter((a) => a.category === category);
-      return {
-        category,
-        count: list.length,
-        production: list.reduce((s, a) => s + a.amount, 0),
-        profit: list.reduce((s, a) => s + a.clinic_profit, 0),
-        paid: list.reduce((s, a) => s + a.paid_amount, 0),
-        keeps: list.reduce((s, a) => s + a.paid_clinic_share, 0),
-      };
-    });
+    const by_category = cats.map((category) => ({
+      category,
+      count: appts.filter((a) => a.category === category).length,
+      paid: paidByCat.get(category) ?? 0,
+    }));
 
     return {
       month,
       appointments_count: appts.length,
-      production,
+      production: appts.reduce((s, a) => s + a.amount, 0),
+      paid,
+      paid_from_month,
+      paid_from_before: paid - paid_from_month,
+      other_income,
+      card_fees,
       dentists,
       lab,
       supplies,
       expenses,
-      profit: production - dentists - lab - supplies - expenses - card_fees,
-      card_fees,
+      clinic_keeps: paid + other_income - card_fees - dentists - lab - supplies - expenses,
       collected,
-      pending_from_month: sum((a) => Math.max(0, a.amount - a.paid_amount)),
-      paid,
-      paid_full,
-      paid_dentists,
-      clinic_keeps: paid - card_fees - paid_dentists - lab - supplies - expenses,
+      pending_from_month: appts.reduce((s, a) => s + Math.max(0, a.amount - a.paid_amount), 0),
+      pending_all: ((open ?? []) as any[]).reduce((s, a) => s + Math.max(0, a.amount - a.paid_amount), 0),
       by_category,
       expenses_by_category: [...byExpense.entries()]
         .map(([name, amount]) => ({ name, amount }))
