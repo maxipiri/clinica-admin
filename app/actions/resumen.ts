@@ -109,9 +109,9 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
           .gte("date", start)
           .lt("date", end),
         // Laboratorio que se factura este mes
-        supabase.from("lab_orders").select("lab_cost").eq("billing_month", start).is("voided_at", null),
+        supabase.from("lab_orders").select("id, lab_cost").eq("billing_month", start).is("voided_at", null),
         // Saldos pendientes de todas las atenciones
-        supabase.from("appointments_work").select("amount, paid_amount").is("voided_at", null),
+        supabase.from("appointments_work").select("amount, paid_amount, category, lab_order_id").is("voided_at", null),
       ]);
 
     const excluded = new Set([
@@ -138,6 +138,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     let paid = 0;
     let paid_from_month = 0;
     let dentists = 0;
+    let lab = 0;
     const paidByCat = new Map<string, number>();
     for (const p of (pays ?? []) as any[]) {
       const a = p.appointments_work;
@@ -162,14 +163,17 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         d
       );
       const allIncomes = ((a.cash_movements ?? []) as any[]).filter((m) => !m.voided_at && m.type === "income");
+      const completingId = completingPaymentId(allIncomes, a.amount);
       dentists += dentistShareOfPayment({
         category: a.category ?? "general",
         paymentId: p.id,
         payment: p.amount,
         appointmentAmount: a.amount,
         dentistTotal: total,
-        completingId: completingPaymentId(allIncomes, a.amount),
+        completingId,
       });
+      // Prótesis: el laboratorio se paga cuando se termina (con el pago final)
+      if (a.category === "prosthesis" && completingId === p.id) lab += a.lab_cost ?? 0;
       const cat = a.category ?? "general";
       paidByCat.set(cat, (paidByCat.get(cat) ?? 0) + p.amount);
     }
@@ -177,7 +181,13 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     // La máquina cobra por día sobre el total vendido con tarjeta ese día
     card_fees = cardFeesByDay(((movs ?? []) as any[]).filter((m) => m.type === "income"));
 
-    const lab = ((labOrders ?? []) as any[]).reduce((s, o) => s + (o.lab_cost ?? 0), 0);
+    // Laboratorio del resto (coronas, etc.): el que se factura este mes. Las prótesis ya se sumaron arriba.
+    const prosthesisLabOrders = new Set(
+      ((open ?? []) as any[]).filter((a) => a.category === "prosthesis" && a.lab_order_id).map((a) => a.lab_order_id)
+    );
+    lab += ((labOrders ?? []) as any[])
+      .filter((o) => !prosthesisLabOrders.has(o.id))
+      .reduce((s, o) => s + (o.lab_cost ?? 0), 0);
     const supplies = appts.reduce((s, a) => s + a.supplies_cost, 0);
 
     const cats: TreatmentCategory[] = ["prosthesis", "implant", "endodontics", "orthodontics", "aesthetics", "general"];
