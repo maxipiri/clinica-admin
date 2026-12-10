@@ -71,9 +71,7 @@ type ModalState =
 function totals(list: Appointment[]) {
   const billed = list.reduce((s, a) => s + a.amount, 0);
   const collected = list.reduce((s, a) => s + a.paid_amount, 0);
-  // Lo que le queda a la clínica de lo pagado (ya sin doctora, laboratorio, insumos ni máquina)
-  const keeps = list.reduce((s, a) => s + a.paid_clinic_share, 0);
-  return { billed, collected, keeps, pending: Math.max(0, billed - collected), count: list.length };
+  return { billed, collected, pending: Math.max(0, billed - collected), count: list.length };
 }
 
 /** "mar 15 nov" a partir de "2026-11-15" (sin desfase de zona horaria). */
@@ -319,7 +317,7 @@ export function AtencionesClient({
           </p>
           <EyeToggle hidden={!!hidden.total} onClick={() => toggleHidden("total")} className="-mt-1 -mr-1" />
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-2">
+        <div className="grid grid-cols-3 gap-3 mt-2">
           <div>
             <p className="text-xs text-muted-foreground">Valor de las atenciones</p>
             <p className="text-lg sm:text-xl font-bold text-foreground">{money("total", general.billed)}</p>
@@ -327,12 +325,6 @@ export function AtencionesClient({
           <div>
             <p className="text-xs text-muted-foreground">Pagaron</p>
             <p className="text-lg sm:text-xl font-bold text-foreground">{money("total", general.collected)}</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Le queda a la clínica</p>
-            <p className={cn("text-lg sm:text-xl font-bold", general.keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
-              {money("total", general.keeps)}
-            </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Falta que paguen</p>
@@ -517,11 +509,11 @@ export function AtencionesClient({
                       <span>Dentista: <strong className="text-foreground">{a.dentist_name}</strong></span>
                     </div>
 
-                    {/* De lo que pagó el paciente: a quién va cada parte (igual que la liquidación) */}
-                    {a.paid_amount > 0 ? (
+                    {/* Cómo se reparte la atención completa */}
+                    {a.amount > 0 && (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span>
-                          {a.dentist_name}: {formatCLP(a.paid_dentist_pay)}
+                          {a.dentist_name}: {formatCLP(a.dentist_pay)}
                           {a.effective_pay_mode === "fixed" ? " (fijo)" : ""}
                         </span>
                         {a.lab_cost > 0 && (
@@ -533,14 +525,13 @@ export function AtencionesClient({
                         {a.supplies_cost > 0 && <span>Insumos: {formatCLP(a.supplies_cost)}</span>}
                         {a.card_fee > 0 && <span>Máquina: {formatCLP(a.card_fee)}</span>}
                         <span>
-                          Le queda a la clínica:{" "}
-                          <strong className={a.paid_clinic_share >= 0 ? "text-emerald-600" : "text-rose-600"}>
-                            {formatCLP(a.paid_clinic_share)}
+                          Deja a la clínica:{" "}
+                          <strong className={a.clinic_total >= 0 ? "text-emerald-600" : "text-rose-600"}>
+                            {formatCLP(a.clinic_total)}
                           </strong>
+                          {a.paid_amount < a.amount && " (al terminar de pagar)"}
                         </span>
                       </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">Aún no paga nada.</p>
                     )}
                   </div>
 
@@ -621,7 +612,13 @@ export function AtencionesClient({
                               <tr key={p.id}>
                                 <td className="py-1.5 capitalize">{fechaCorta(p.date)}</td>
                                 <td className="py-1.5">{PAYMENT_METHOD_LABEL[p.payment_method] ?? p.payment_method}</td>
-                                <td className="py-1.5 text-right font-mono font-semibold">{formatCLP(p.amount)}</td>
+                                <td className="py-1.5 text-right font-mono font-semibold">
+                                  {formatCLP(p.amount)}
+                                  <span className="block font-sans font-normal text-[11px] text-muted-foreground">
+                                    {a.dentist_name}: {formatCLP(p.dentist_share)}
+                                    {p.card_fee > 0 ? ` · máquina ${formatCLP(p.card_fee)}` : ""}
+                                  </span>
+                                </td>
                                 <td className="py-1.5 text-right">
                                   <button
                                     type="button"
@@ -661,12 +658,19 @@ export function AtencionesClient({
                           </tbody>
                         </table>
 
-                        {/* Reparto de lo pagado: mismo cálculo que la liquidación de la doctora */}
+                        {/* Reparto de la atención completa (cada pago se liquida en su mes) */}
                         <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3 space-y-1">
-                          <p className="font-semibold text-foreground mb-1">Reparto de lo pagado</p>
+                          <p className="font-semibold text-foreground mb-1">
+                            Reparto de la atención ({formatCLP(a.amount)})
+                          </p>
                           <div className="flex justify-between">
-                            <span className="text-muted-foreground">Pagado por el paciente</span>
-                            <span className="font-mono font-semibold">{formatCLP(a.paid_amount)}</span>
+                            <span className="text-muted-foreground">
+                              {a.dentist_name}{" "}
+                              {a.effective_pay_mode === "fixed"
+                                ? "(monto fijo)"
+                                : `(${a.pct_effective}%${a.commission_base === "net" ? " después de lab e insumos" : ""})`}
+                            </span>
+                            <span className="font-mono text-rose-600">−{formatCLP(a.dentist_pay)}</span>
                           </div>
                           {a.lab_cost > 0 && (
                             <div className="flex justify-between">
@@ -680,35 +684,22 @@ export function AtencionesClient({
                               <span className="font-mono text-rose-600">−{formatCLP(a.supplies_cost)}</span>
                             </div>
                           )}
-                          <div className="flex justify-between">
-                            <span className="text-muted-foreground">
-                              {a.dentist_name}{" "}
-                              {a.effective_pay_mode === "fixed"
-                                ? "(monto fijo)"
-                                : `(${a.pct_effective}% ${a.commission_base === "net" ? "de lo pagado menos lab e insumos" : "de lo pagado"})`}
-                            </span>
-                            <span className="font-mono text-rose-600">−{formatCLP(a.paid_dentist_pay)}</span>
-                          </div>
                           {a.card_fee > 0 && (
                             <div className="flex justify-between">
-                              <span className="text-muted-foreground">Comisión máquina ({CARD_FEE_LABEL} débito/crédito)</span>
+                              <span className="text-muted-foreground">Máquina ({CARD_FEE_LABEL}, pagos con tarjeta)</span>
                               <span className="font-mono text-rose-600">−{formatCLP(a.card_fee)}</span>
                             </div>
                           )}
                           <div className="flex justify-between border-t border-border pt-2 mt-1 text-sm font-bold">
-                            <span>Total clínica</span>
-                            <span className={cn("font-mono", a.paid_clinic_share >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                              {formatCLP(a.paid_clinic_share)}
+                            <span>Deja a la clínica</span>
+                            <span className={cn("font-mono", a.clinic_total >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                              {formatCLP(a.clinic_total)}
                             </span>
                           </div>
-                          <div className="flex justify-between text-sm font-bold">
-                            <span>Total {a.dentist_name}</span>
-                            <span className="font-mono text-primary">{formatCLP(a.paid_dentist_pay)}</span>
-                          </div>
                           <p className="text-muted-foreground pt-1">
-                            Este monto se suma a la liquidación de {a.dentist_name} de {monthLabel(a.date.slice(0, 7)).toLowerCase()}.
-                            {pendingBalance > 0 && a.effective_pay_mode !== "fixed" &&
-                              ` Cuando el paciente pague el saldo, el total de la atención quedará en clínica ${formatCLP(a.clinic_profit)} y ${a.dentist_name} ${formatCLP(a.dentist_pay)}.`}
+                            A {a.dentist_name} le tocan {formatCLP(a.paid_dentist_pay)} de lo pagado hasta ahora
+                            {pendingBalance > 0 ? ` (de ${formatCLP(a.dentist_pay)} en total)` : ""}. Cada pago se suma a su
+                            liquidación del mes en que se pagó.
                           </p>
                         </div>
                       </div>
