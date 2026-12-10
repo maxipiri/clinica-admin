@@ -113,7 +113,7 @@ export async function GET(request: Request) {
     .sort((a, b) => a.sent_date.localeCompare(b.sent_date));
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Clínica Admin";
+  wb.creator = "Dentify Admin";
   wb.created = new Date();
 
   // ── Resumen ────────────────────────────────────────────────────────────────
