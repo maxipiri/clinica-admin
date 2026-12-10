@@ -14,6 +14,8 @@ export type ProtesisItem = {
   amount: number;
   paid: number;
   lab: number;
+  dentist: string;
+  dentistPay: number;
 };
 
 function fecha(iso: string) {
@@ -30,6 +32,10 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
   const { collapsed, toggle } = usePlegado("dash-protesis");
   const falta = items.reduce((s, i) => s + (i.amount - i.paid), 0);
   const abonado = items.reduce((s, i) => s + i.paid, 0);
+  // Al terminar cada prótesis entra el saldo y salen laboratorio + doctora.
+  // Si el saldo no alcanza, la diferencia hay que sacarla del abono: esa plata conviene guardarla.
+  const guardar = (i: ProtesisItem) => Math.max(0, Math.min(i.paid, i.lab + i.dentistPay - (i.amount - i.paid)));
+  const totalGuardar = items.reduce((s, i) => s + guardar(i), 0);
 
   return (
     <div className="bg-card border border-pink-200 rounded-xl">
@@ -71,6 +77,15 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
                         </>
                       )}
                     </p>
+                    <p className="text-xs text-muted-foreground">
+                      Al terminarla: entran <Monto k="protesis" value={i.amount - i.paid} /> y salen lab{" "}
+                      <Monto k="protesis" value={i.lab} /> + {i.dentist} <Monto k="protesis" value={i.dentistPay} />
+                    </p>
+                    {guardar(i) > 0 && (
+                      <p className="text-xs font-semibold text-amber-700">
+                        Guarda <Monto k="protesis" value={guardar(i)} /> del abono para ese día
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -81,6 +96,14 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
                     <Monto k="protesis" value={falta} />
                   </span>
                 </div>
+                {totalGuardar > 0 && (
+                  <div className="flex justify-between text-xs font-semibold text-amber-700">
+                    <span>Guarda de los abonos (para lab y doctora al terminar)</span>
+                    <span className="font-mono">
+                      <Monto k="protesis" value={totalGuardar} />
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-xs text-muted-foreground">
                   <span>Ya abonado (está sumado en el mes en que pagaron)</span>
                   <span className="font-mono">
