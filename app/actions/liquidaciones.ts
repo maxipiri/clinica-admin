@@ -45,6 +45,11 @@ export type SettlementPreview = {
     /** Pago al dentista por esta atención (fijo o %) */
     commission_amount: number;
     pay_mode: "commission" | "fixed";
+    /** Lo que le toca a la doctora por la atención completa */
+    dentist_total: number;
+    lab_cost: number;
+    /** Regla aplicada, para mostrar: "40% después de lab" o "Fijo $250.000" */
+    rule: string;
   }[];
 };
 
@@ -176,6 +181,12 @@ export async function calculateSettlementPreview(
           paid_amount: paid, // lo pagado EN ESTE MES por esta atención
           commission_amount: shareOfPayment(paid, a.amount, total),
           pay_mode,
+          dentist_total: total,
+          lab_cost: costs.lab_cost,
+          rule:
+            pay_mode === "fixed"
+              ? `Fijo ${new Intl.NumberFormat("es-CL").format(total)}`
+              : `${costs.dentist_pct ?? defaults.commission_pct}%${defaults.commission_base === "net" ? " después de lab" : ""}`,
         };
       })
       .sort((x, y) => x.date.localeCompare(y.date));
