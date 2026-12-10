@@ -75,7 +75,8 @@ export function useMontos(): Ctx {
 export function Monto({ k, value, negative = false }: { k: string; value: number; negative?: boolean }) {
   const { isHidden } = useMontos();
   if (isHidden(k)) return <>$ ••••••</>;
-  return <>{negative ? `−${formatCLP(Math.abs(value))}` : formatCLP(value || 0)}</>;
+  // Negativos siempre como "−$226.670" (no "$-226.670")
+  return <>{negative || value < 0 ? `−${formatCLP(Math.abs(value))}` : formatCLP(value || 0)}</>;
 }
 
 /** Botón de ojo para un bloque. */
