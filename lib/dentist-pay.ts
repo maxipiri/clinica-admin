@@ -61,3 +61,36 @@ export function shareOfPayment(payment: number, appointmentAmount: number, denti
   if (appointmentAmount <= 0) return 0;
   return Math.round((payment * dentistTotal) / appointmentAmount);
 }
+
+/**
+ * Prótesis: a la doctora NO se le paga por abono. Se le paga su parte COMPLETA
+ * con el pago que termina de pagar la prótesis (normalmente en la entrega).
+ * Devuelve el id del pago que completa el total, o null si aún no se completa.
+ */
+export function completingPaymentId(
+  payments: { id: string; date: string; amount: number }[],
+  appointmentAmount: number
+): string | null {
+  const sorted = [...payments].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  let acc = 0;
+  for (const p of sorted) {
+    acc += p.amount;
+    if (acc >= appointmentAmount) return p.id;
+  }
+  return null;
+}
+
+/** Parte de la doctora en un pago, según el tipo de tratamiento. */
+export function dentistShareOfPayment(opts: {
+  category: string;
+  paymentId: string;
+  payment: number;
+  appointmentAmount: number;
+  dentistTotal: number;
+  completingId: string | null;
+}): number {
+  if (opts.category === "prosthesis") {
+    return opts.completingId === opts.paymentId ? opts.dentistTotal : 0;
+  }
+  return shareOfPayment(opts.payment, opts.appointmentAmount, opts.dentistTotal);
+}
