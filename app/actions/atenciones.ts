@@ -1,6 +1,7 @@
 "use server";
 
 import { getClinicId } from "@/lib/supabase/clinic";
+import { cardFee } from "@/lib/card-fee";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -84,6 +85,8 @@ export type Appointment = {
   commission_base: "gross" | "net";
   /** Reparto sobre lo que el paciente YA pagó (igual que en Liquidaciones) */
   paid_dentist_pay: number;
+  /** Comisión de la máquina por los abonos con débito/crédito (ya descontada de paid_clinic_share) */
+  card_fee: number;
   paid_clinic_share: number;
 };
 
@@ -193,6 +196,9 @@ export async function getAppointments(filters?: {
       const dentist_pay = computeDentistPay(costs, d);
       // Liquidaciones calcula sobre lo efectivamente cobrado: mismo cálculo aquí
       const paid_dentist_pay = computeDentistPay({ ...costs, base: a.paid_amount }, d);
+      const card_fee = ((a.cash_movements ?? []) as any[])
+        .filter((m) => !m.voided_at && m.type === "income")
+        .reduce((s, m) => s + cardFee(m.amount, m.payment_method), 0);
       return {
       ...a,
       category: a.category ?? "general",
@@ -216,7 +222,9 @@ export async function getAppointments(filters?: {
       pct_effective: Number(costs.dentist_pct ?? d.commission_pct ?? 0),
       commission_base: d.commission_base === "net" ? "net" : "gross",
       paid_dentist_pay,
-      paid_clinic_share: computeClinicProfit(a.paid_amount, costs.lab_cost, costs.supplies_cost, paid_dentist_pay),
+      card_fee,
+      paid_clinic_share:
+        computeClinicProfit(a.paid_amount, costs.lab_cost, costs.supplies_cost, paid_dentist_pay) - card_fee,
       patient_name: a.patients?.full_name ?? "Paciente",
       patient_phone: a.patients?.phone ?? null,
       dentist_name: a.dentists?.full_name ?? "Dentista",
