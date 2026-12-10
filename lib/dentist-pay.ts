@@ -49,3 +49,15 @@ export function computeClinicProfit(
 ): number {
   return amount - lab_cost - supplies_cost - dentist_pay;
 }
+
+/**
+ * Parte de un pago que le corresponde a la doctora: proporcional a lo que se pagó.
+ * Ej: atención $270.000 donde a la doctora le tocan $68.000 en total;
+ * el paciente abona $100.000 → a la doctora le tocan $25.185 de ese abono.
+ * Así cada pago se liquida en el mes en que entra la plata, y al terminar de
+ * pagar la suma da exactamente su total.
+ */
+export function shareOfPayment(payment: number, appointmentAmount: number, dentistTotal: number): number {
+  if (appointmentAmount <= 0) return 0;
+  return Math.round((payment * dentistTotal) / appointmentAmount);
+}
