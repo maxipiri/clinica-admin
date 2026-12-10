@@ -518,7 +518,11 @@ export function AtencionesClient({
                         </span>
                         {a.lab_cost > 0 && (
                           <span>
-                            {a.category === "implant" && a.crown_qty ? `Coronas (${a.crown_qty}): ` : "Lab: "}
+                            {a.category === "implant" && a.crown_qty
+                              ? `Coronas (${a.crown_qty}): `
+                              : a.category === "prosthesis" && (a.crown_qty ?? 1) > 1
+                              ? `Lab (${a.crown_qty} prótesis): `
+                              : "Lab: "}
                             {formatCLP(a.lab_cost)}
                           </span>
                         )}
