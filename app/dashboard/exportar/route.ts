@@ -4,6 +4,7 @@ import { getMonthSummary, getRecurringExpenses } from "@/app/actions/resumen";
 import { getAppointments } from "@/app/actions/atenciones";
 import { getLabOrders } from "@/app/actions/laboratorio";
 import { CATEGORIES, PAYMENT_METHOD_LABEL } from "@/app/atenciones/categories";
+import { CARD_FEE_LABEL } from "@/lib/card-fee";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -129,7 +130,8 @@ export async function GET(request: Request) {
     ["Pago a dentistas", -summary.dentists],
     ["Laboratorio", -summary.lab],
     ["Insumos", -summary.supplies],
-    ["Gastos del mes (caja)", -summary.expenses],
+    ["Gastos", -summary.expenses],
+    [`Comisión máquina (débito/crédito ${CARD_FEE_LABEL})`, -summary.card_fees],
   ];
   lines.forEach(([l, v]) => ws.addRow([l, v]));
   const g = ws.addRow(["Ganancia real", summary.profit]);
