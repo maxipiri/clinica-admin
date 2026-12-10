@@ -25,6 +25,8 @@ import { CATEGORIES } from "@/app/atenciones/categories";
 import { GastosFijosClient } from "./GastosFijosClient";
 import { GastosClient } from "./GastosClient";
 import { SugerenciaSueldo } from "./SugerenciaSueldo";
+import { ProtesisEnCurso, type ProtesisItem } from "./ProtesisEnCurso";
+import { getAppointments } from "@/app/actions/atenciones";
 import { PanelPlegable } from "@/components/Plegable";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
 import { MontosProvider, Monto, OjoMonto, OjoTodos } from "@/components/MontosPrivados";
@@ -65,24 +67,38 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring, variables, expenseCats] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
     getExpenseCategories(),
+    getAppointments(),
   ]);
+  // Prótesis que todavía no terminan de pagarse (de cualquier mes)
+  const protesis: ProtesisItem[] = allAppts
+    .filter((a) => a.category === "prosthesis" && a.paid_amount < a.amount)
+    .map((a) => ({
+      id: a.id,
+      date: a.date,
+      patient: a.patient_name ?? "Paciente",
+      description: a.description || a.treatment_name || "Prótesis",
+      amount: a.amount,
+      paid: a.paid_amount,
+      lab: a.lab_cost,
+    }))
+    .sort((x, y) => x.date.localeCompare(y.date));
   const name = monthName(month);
 
-  // Vista simple: se parte de lo que DE VERDAD pagaron los pacientes
-  const abonos = summary.paid - summary.paid_full;
+  // Vista simple: la plata que ENTRÓ este mes y lo que salió (por fecha de pago)
   const lines = [
-    { label: "Pagaron los pacientes", value: summary.paid },
-    { label: `Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, value: -summary.card_fees || 0 },
-    { label: "Doctoras (su % de lo pagado)", value: -summary.paid_dentists || 0 },
-    { label: "Laboratorio", value: -summary.lab || 0 },
-    { label: "Insumos", value: -summary.supplies || 0 },
-    { label: "Gastos (fijos y otros)", value: -summary.expenses || 0 },
-  ].filter((l, i) => i !== 4 || l.value !== 0); // "Insumos" solo si hay
+    { label: "Pagaron los pacientes este mes", value: summary.paid, show: true },
+    { label: "Otros ingresos", value: summary.other_income, show: summary.other_income !== 0 },
+    { label: `Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, value: -summary.card_fees || 0, show: true },
+    { label: "Doctoras (su parte de lo que se pagó)", value: -summary.dentists || 0, show: true },
+    { label: "Laboratorio (lo que se le paga este mes)", value: -summary.lab || 0, show: true },
+    { label: "Insumos", value: -summary.supplies || 0, show: summary.supplies !== 0 },
+    { label: "Gastos (fijos y otros)", value: -summary.expenses || 0, show: true },
+  ].filter((l) => l.show);
   const pendingRecurring = recurring.filter((r) => r.active && !r.loaded);
   const montoKeys = [
     "ganancia",
@@ -94,6 +110,7 @@ export default async function DashboardPage({
     "variables",
     "fijos",
     "maxi",
+    "protesis",
   ];
 
   return (
@@ -140,10 +157,10 @@ export default async function DashboardPage({
           </div>
           <p className="text-2xl font-bold text-foreground mt-1"><Monto k="caja" value={summary.paid} /></p>
           <p className="text-xs text-muted-foreground mt-1">
-            <Monto k="caja" value={summary.paid_full} /> pagadas completas
-            {abonos > 0 && (
+            <Monto k="caja" value={summary.paid_from_month} /> de atenciones de este mes
+            {summary.paid_from_before > 0 && (
               <>
-                {" "}+ <Monto k="caja" value={abonos} /> en abonos
+                {" "}+ <Monto k="caja" value={summary.paid_from_before} /> de saldos de meses anteriores
               </>
             )}
           </p>
@@ -165,11 +182,11 @@ export default async function DashboardPage({
         </div>
         <Link href="/cobranza" className="p-5 rounded-xl border border-border bg-card hover:shadow-md transition-shadow">
           <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">3 · Falta que paguen</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">3 · Falta que paguen (todas)</p>
             <OjoMonto k="cobrar" className="-mt-1.5 -mr-1.5" />
           </div>
-          <p className={cn("text-2xl font-bold mt-1", summary.pending_from_month > 0 ? "text-rose-600" : "text-foreground")}>
-            <Monto k="cobrar" value={summary.pending_from_month} />
+          <p className={cn("text-2xl font-bold mt-1", summary.pending_all > 0 ? "text-rose-600" : "text-foreground")}>
+            <Monto k="cobrar" value={summary.pending_all} />
           </p>
           <p className="text-xs text-primary mt-1 font-semibold">Ver quién debe →</p>
         </Link>
@@ -197,12 +214,10 @@ export default async function DashboardPage({
                   <Monto k="detalle" value={summary.clinic_keeps} />
                 </span>
               </div>
-              {summary.pending_from_month > 0 && (
-                <p className="text-xs text-muted-foreground pt-2">
-                  Cuando paguen los <Monto k="detalle" value={summary.pending_from_month} /> que faltan, a la clínica le quedaría en
-                  total cerca de <b><Monto k="detalle" value={summary.profit} /></b> (la parte de la doctora se suma a medida que pagan).
-                </p>
-              )}
+              <p className="text-xs text-muted-foreground pt-2">
+                Todo se cuenta en el mes en que entra la plata: si una prótesis se abona este mes y se termina de pagar el
+                próximo, el saldo (y la parte de la doctora de ese saldo) aparece el próximo mes.
+              </p>
             </div>
           </div>
 
@@ -217,12 +232,8 @@ export default async function DashboardPage({
                     <span className="ml-auto text-xs font-normal text-muted-foreground">{c.count}</span>
                     <OjoMonto k={`cat-${c.category}`} className="-my-1 -mr-2" />
                   </p>
-                  <p className="text-xs text-muted-foreground mt-2">Pagaron</p>
+                  <p className="text-xs text-muted-foreground mt-2">Pagaron este mes</p>
                   <p className="font-mono font-semibold"><Monto k={`cat-${c.category}`} value={c.paid} /></p>
-                  <p className="text-xs text-muted-foreground mt-1">Le queda a la clínica</p>
-                  <p className={cn("font-mono font-semibold", c.keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                    <Monto k={`cat-${c.category}`} value={c.keeps} />
-                  </p>
                 </div>
               );
             })}
@@ -258,7 +269,8 @@ export default async function DashboardPage({
         </div>
 
         <div className="space-y-4">
-          <SugerenciaSueldo production={summary.production} profit={summary.clinic_keeps} />
+          <SugerenciaSueldo production={summary.paid} profit={summary.clinic_keeps} />
+          <ProtesisEnCurso items={protesis} />
           <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
           <GastosFijosClient month={month} monthName={name} items={recurring} />
 
