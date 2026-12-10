@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   PlusCircle,
@@ -518,11 +518,15 @@ function OrderCard({
   onStatusClick,
   onStepClick,
   onVoidClick,
+  collapsed,
+  onToggle,
 }: {
   order: LabOrder;
   onStatusClick: (o: LabOrder) => void;
   onStepClick: (o: LabOrder) => void;
   onVoidClick: (o: LabOrder) => void;
+  collapsed: boolean;
+  onToggle: () => void;
 }) {
   const cfg = STATUS_CONFIG[order.status];
   const [showHistory, setShowHistory] = useState(false);
@@ -568,10 +572,30 @@ function OrderCard({
           <button className="lab-icon-btn lab-icon-btn--danger" onClick={() => onVoidClick(order)} title="Anular orden">
             <XCircle className="w-4 h-4" />
           </button>
+          <button
+            className="lab-icon-btn"
+            onClick={onToggle}
+            title={collapsed ? "Agrandar tarjeta" : "Minimizar tarjeta"}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+          </button>
         </div>
       </div>
 
-      <p className="lab-order-title">{order.work_type}</p>
+      <p className="text-[1.05rem] font-extrabold text-foreground leading-tight">{order.patient_name}</p>
+      <p className={collapsed ? "text-sm text-muted-foreground" : "lab-order-title"}>
+        {order.work_type}
+        {collapsed && lastStep && (
+          <span className="font-semibold text-primary">
+            {" · "}
+            {STEP_LABEL[lastStep.stage!] ?? lastStep.stage}
+            {lastStep.event_date ? ` (${isoToDisplay(lastStep.event_date)})` : ""}
+          </span>
+        )}
+      </p>
+      {!collapsed && (
+      <>
       {lastStep && (
         <p className="text-xs font-semibold text-primary mt-0.5">
           Etapa: {STEP_LABEL[lastStep.stage!] ?? lastStep.stage}
@@ -579,7 +603,6 @@ function OrderCard({
         </p>
       )}
       <div className="lab-order-meta">
-        <span>👤 {order.patient_name}</span>
         <span>🦷 {order.dentist_name}</span>
         {order.lab_name && <span>🏭 {order.lab_name}</span>}
       </div>
@@ -657,6 +680,8 @@ function OrderCard({
             </ol>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );
@@ -759,6 +784,25 @@ export function LaboratorioClient({
   const [tab, setTab] = useState<Tab>("orders");
   const [modal, setModal] = useState<Modal>(null);
   const [catFilter, setCatFilter] = useState<TreatmentCategory | "all">("all");
+
+  // Tarjetas minimizadas (se recuerda en este navegador)
+  const MIN_KEY = "clinica-admin:lab-minimizadas";
+  const [minimized, setMinimized] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      setMinimized(JSON.parse(localStorage.getItem(MIN_KEY) ?? "{}"));
+    } catch {
+      /* sin almacenamiento: todas abiertas */
+    }
+  }, []);
+  function saveMinimized(next: Record<string, boolean>) {
+    setMinimized(next);
+    try {
+      localStorage.setItem(MIN_KEY, JSON.stringify(next));
+    } catch {
+      /* ignorar */
+    }
+  }
   const visibleOrders =
     catFilter === "all" ? safeOrders : safeOrders.filter((o) => (o.category ?? "general") === catFilter);
   const [statusTarget, setStatusTarget] = useState<LabOrder | null>(null);
@@ -864,6 +908,26 @@ export function LaboratorioClient({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              const allMin = visibleOrders.every((o) => minimized[o.id]);
+              const next = { ...minimized };
+              visibleOrders.forEach((o) => (next[o.id] = !allMin));
+              saveMinimized(next);
+            }}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-sm font-semibold text-muted-foreground hover:text-foreground"
+          >
+            {visibleOrders.every((o) => minimized[o.id]) ? (
+              <>
+                <ChevronDown className="w-4 h-4" /> Agrandar todas
+              </>
+            ) : (
+              <>
+                <ChevronUp className="w-4 h-4" /> Minimizar todas
+              </>
+            )}
+          </button>
         </div>
       )}
 
@@ -887,6 +951,8 @@ export function LaboratorioClient({
                 onStatusClick={(ord) => { setStatusTarget(ord); setModal("status"); }}
                 onStepClick={(ord) => { setStatusTarget(ord); setModal("step"); }}
                 onVoidClick={(ord) => { setVoidTarget(ord); setModal("void"); }}
+                collapsed={!!minimized[o.id]}
+                onToggle={() => saveMinimized({ ...minimized, [o.id]: !minimized[o.id] })}
               />
             ))
           )}
@@ -998,7 +1064,7 @@ export function LaboratorioClient({
         @keyframes spin { to { transform: rotate(360deg); } }
 
         /* Órdenes grid */
-        .lab-orders-grid { display: grid; gap: 0.75rem; grid-template-columns: 1fr; }
+        .lab-orders-grid { display: grid; gap: 0.75rem; grid-template-columns: 1fr; align-items: start; }
         @media (min-width: 768px) { .lab-orders-grid { grid-template-columns: repeat(2, 1fr); } }
 
         /* Order card */
