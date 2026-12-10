@@ -1,6 +1,7 @@
 "use server";
 
 import { getClinicId } from "@/lib/supabase/clinic";
+import { cardFee } from "@/lib/card-fee";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getAppointments, type TreatmentCategory } from "@/app/actions/atenciones";
@@ -17,6 +18,7 @@ export type MonthSummary = {
   expenses: number; // gastos del mes (caja), sin laboratorio ni liquidaciones
   profit: number; // ganancia real = producción - dentistas - lab - insumos - gastos
   collected: number; // ingresos que entraron a caja en el mes
+  card_fees: number; // comisión de la máquina por pagos con débito/crédito del mes
   pending_from_month: number; // saldo por cobrar de las atenciones del mes
   by_category: { category: TreatmentCategory; production: number; profit: number; count: number }[];
   expenses_by_category: { name: string; amount: number }[];
@@ -54,6 +56,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     expenses: 0,
     profit: 0,
     collected: 0,
+    card_fees: 0,
     pending_from_month: 0,
     by_category: [],
     expenses_by_category: [],
@@ -68,7 +71,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       getAppointments({ from: start, to: end }),
       supabase
         .from("cash_movements")
-        .select("id, type, amount, cash_categories(name)")
+        .select("id, type, amount, payment_method, cash_categories(name)")
         .gte("date", start)
         .lt("date", end)
         .is("voided_at", null),
@@ -83,10 +86,14 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     ]);
 
     let collected = 0;
+    let card_fees = 0;
     let expenses = 0;
     const byExpense = new Map<string, number>();
     for (const m of (movs ?? []) as any[]) {
-      if (m.type === "income") collected += m.amount;
+      if (m.type === "income") {
+        collected += m.amount;
+        card_fees += cardFee(m.amount, m.payment_method);
+      }
       else if (!excluded.has(m.id)) {
         expenses += m.amount;
         const name = m.cash_categories?.name ?? "Sin categoría";
@@ -119,7 +126,8 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       lab,
       supplies,
       expenses,
-      profit: production - dentists - lab - supplies - expenses,
+      profit: production - dentists - lab - supplies - expenses - card_fees,
+      card_fees,
       collected,
       pending_from_month: sum((a) => Math.max(0, a.amount - a.paid_amount)),
       by_category,

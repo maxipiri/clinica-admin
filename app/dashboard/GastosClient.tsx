@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, X, PlusCircle, Undo2 } from "lucide-react";
+import { Check, X, PlusCircle, Trash2 } from "lucide-react";
 import { Monto, OjoMonto } from "@/components/MontosPrivados";
 import { usePlegado, BotonPlegar } from "@/components/Plegable";
 import { cn } from "@/lib/utils";
@@ -205,7 +205,7 @@ export function GastosClient({
                 </div>
                 {voiding === i.id ? (
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-xs text-rose-600 mr-1">¿Anular?</span>
+                    <span className="text-xs text-rose-600 mr-1">¿Borrar este gasto?</span>
                     <button
                       type="button"
                       disabled={isPending}
@@ -226,10 +226,11 @@ export function GastosClient({
                     <button
                       type="button"
                       onClick={() => setVoiding(i.id)}
-                      className="p-1.5 rounded-md text-muted-foreground hover:text-rose-600 hover:bg-accent"
-                      title="Anular gasto"
+                      className="p-1.5 rounded-md text-muted-foreground hover:text-rose-600 hover:bg-rose-50"
+                      title="Borrar gasto"
+                      aria-label="Borrar gasto"
                     >
-                      <Undo2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 )}
