@@ -112,19 +112,12 @@ export default function LoginPage() {
         {/* Logo / Brand */}
         <div className="login-brand">
           <div className="login-logo" aria-hidden="true">
-            <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="40" height="40" rx="12" fill="hsl(196 80% 38%)" />
-              <path
-                d="M20 8c-3.3 0-6 2.7-6 6 0 2.1.7 4.1 2 5.6V28a4 4 0 0 0 8 0V19.6c1.3-1.5 2-3.5 2-5.6 0-3.3-2.7-6-6-6z"
-                fill="white"
-                opacity="0.9"
-              />
-              <circle cx="20" cy="14" r="2.5" fill="hsl(196 80% 38%)" />
-            </svg>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.png" alt="" width={48} height={48} style={{ borderRadius: 12 }} />
           </div>
           <div>
-            <h1 className="login-title">Clínica Admin</h1>
-            <p className="login-subtitle">Sistema de administración dental</p>
+            <h1 className="login-title">Dentify Admin</h1>
+            <p className="login-subtitle">Software de gestión clínica</p>
           </div>
         </div>
 
