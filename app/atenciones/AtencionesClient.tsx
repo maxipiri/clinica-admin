@@ -40,6 +40,7 @@ import type { Dentist } from "@/app/actions/dentistas";
 import type { Patient } from "@/app/actions/pacientes";
 import { NuevaAtencionModal } from "./NuevaAtencionModal";
 import { CATEGORIES, GENERAL_CATEGORY, PAYMENT_METHOD_LABEL } from "./categories";
+import { CARD_FEE_LABEL } from "@/lib/card-fee";
 
 const STATUS_CONFIG: Record<PaymentStatus, { label: string; bg: string; text: string; icon: React.ReactNode }> = {
   pending: {
@@ -678,6 +679,12 @@ export function AtencionesClient({
                             </span>
                             <span className="font-mono text-rose-600">−{formatCLP(a.paid_dentist_pay)}</span>
                           </div>
+                          {a.card_fee > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">Comisión máquina ({CARD_FEE_LABEL} débito/crédito)</span>
+                              <span className="font-mono text-rose-600">−{formatCLP(a.card_fee)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between border-t border-border pt-2 mt-1 text-sm font-bold">
                             <span>Total clínica</span>
                             <span className={cn("font-mono", a.paid_clinic_share >= 0 ? "text-emerald-600" : "text-rose-600")}>
