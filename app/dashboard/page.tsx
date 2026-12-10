@@ -15,9 +15,16 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getMonthSummary, getRecurringExpenses } from "@/app/actions/resumen";
+import {
+  getMonthSummary,
+  getRecurringExpenses,
+  getVariableExpenses,
+  getExpenseCategories,
+} from "@/app/actions/resumen";
 import { CATEGORIES } from "@/app/atenciones/categories";
 import { GastosFijosClient } from "./GastosFijosClient";
+import { GastosClient } from "./GastosClient";
+import { PanelPlegable } from "@/components/Plegable";
 import { MontosProvider, Monto, OjoMonto, OjoTodos } from "@/components/MontosPrivados";
 
 export const metadata: Metadata = {
@@ -56,7 +63,12 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring] = await Promise.all([getMonthSummary(month), getRecurringExpenses(month)]);
+  const [summary, recurring, variables, expenseCats] = await Promise.all([
+    getMonthSummary(month),
+    getRecurringExpenses(month),
+    getVariableExpenses(month),
+    getExpenseCategories(),
+  ]);
   const name = monthName(month);
 
   const lines = [
@@ -64,7 +76,7 @@ export default async function DashboardPage({
     { label: "Pago a dentistas", value: -summary.dentists || 0 },
     { label: "Laboratorio", value: -summary.lab || 0 },
     { label: "Insumos", value: -summary.supplies || 0 },
-    { label: "Gastos del mes (caja)", value: -summary.expenses || 0 },
+    { label: "Gastos", value: -summary.expenses || 0 },
   ];
   const pendingRecurring = recurring.filter((r) => r.active && !r.loaded);
   const montoKeys = [
@@ -74,6 +86,7 @@ export default async function DashboardPage({
     "detalle",
     ...CATEGORIES.map((c) => `cat-${c.key}`),
     "gastos",
+    "variables",
     "fijos",
   ];
 
@@ -197,21 +210,20 @@ export default async function DashboardPage({
           </div>
 
           {/* Gastos por categoría */}
-          <div className="bg-card border border-border rounded-xl">
-            <h2 className="px-4 py-2 font-bold text-foreground border-b border-border flex items-center justify-between gap-2">
-              Gastos del mes
-              <span className="flex items-center gap-1">
+          <PanelPlegable
+            id="dash-gastos-categoria"
+            title="Gastos por categoría"
+            right={
+              <span className="flex items-center gap-1 font-bold">
                 <span className="font-mono"><Monto k="gastos" value={summary.expenses} /></span>
                 <OjoMonto k="gastos" className="-mr-1.5" />
               </span>
-            </h2>
+            }
+          >
             {summary.expenses_by_category.length === 0 ? (
               <p className="px-4 py-4 text-sm text-muted-foreground">
-                Sin gastos registrados en {name.toLowerCase()}. Los gastos variables se anotan en{" "}
-                <Link href="/caja" className="text-primary font-semibold hover:underline">
-                  Caja
-                </Link>{" "}
-                como egreso.
+                Sin gastos registrados en {name.toLowerCase()}. Anótalos en el panel <b>Gastos</b> (marketing, insumos…)
+                o carga los <b>gastos fijos</b>.
               </p>
             ) : (
               <div className="divide-y divide-border">
@@ -223,10 +235,11 @@ export default async function DashboardPage({
                 ))}
               </div>
             )}
-          </div>
+          </PanelPlegable>
         </div>
 
         <div className="space-y-4">
+          <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
           <GastosFijosClient month={month} monthName={name} items={recurring} />
 
           <div className="grid grid-cols-2 gap-2">
