@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Pencil, Check, X, PlusCircle, Pause, Play, Download } from "lucide-react";
 import { Monto, OjoMonto } from "@/components/MontosPrivados";
+import { usePlegado, BotonPlegar } from "@/components/Plegable";
 import { cn } from "@/lib/utils";
 import {
   loadRecurringExpenses,
@@ -30,7 +31,9 @@ export function GastosFijosClient({
   const [info, setInfo] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id?: string; name: string; amount: string } | null>(null);
 
+  const { collapsed, toggle } = usePlegado("dash-gastos-fijos");
   const pending = items.filter((i) => i.active && !i.loaded);
+  const activeTotal = items.filter((i) => i.active).reduce((s, i) => s + i.amount, 0);
   const pendingTotal = pending.reduce((s, i) => s + i.amount, 0);
 
   function run(fn: () => Promise<{ error: string | null; loaded?: number }>, ok?: (r: { loaded?: number }) => void) {
@@ -48,16 +51,30 @@ export function GastosFijosClient({
 
   return (
     <div className="bg-card border border-border rounded-xl">
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2">
-        <h2 className="font-bold text-foreground flex items-center gap-1">Gastos fijos <OjoMonto k="fijos" /></h2>
-        <button
-          type="button"
-          onClick={() => setEditing({ name: "", amount: "" })}
-          className="text-xs font-semibold text-primary inline-flex items-center gap-1 hover:underline"
-        >
-          <PlusCircle className="w-3.5 h-3.5" /> Agregar
-        </button>
+      <div className={cn("px-4 py-2.5 flex items-center justify-between gap-2", !collapsed && "border-b border-border")}>
+        <h2 className="font-bold text-foreground flex items-center gap-1">
+          <BotonPlegar collapsed={collapsed} onClick={toggle} className="-ml-2" />
+          <button type="button" onClick={toggle} className="hover:underline">Gastos fijos</button>
+          <OjoMonto k="fijos" />
+        </h2>
+        {collapsed ? (
+          <span className="text-sm font-mono font-semibold">
+            <Monto k="fijos" value={activeTotal} />
+            {pending.length > 0 && <span className="ml-1 text-xs font-sans text-amber-600">({pending.length} por cargar)</span>}
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditing({ name: "", amount: "" })}
+            className="text-xs font-semibold text-primary inline-flex items-center gap-1 hover:underline"
+          >
+            <PlusCircle className="w-3.5 h-3.5" /> Agregar
+          </button>
+        )}
       </div>
+
+      {!collapsed && (
+      <>
 
       {error && <p className="px-4 pt-3 text-xs text-rose-600">{error}</p>}
       {info && <p className="px-4 pt-3 text-xs text-emerald-600">{info}</p>}
@@ -154,6 +171,8 @@ export function GastosFijosClient({
             <Monto k="fijos" value={pendingTotal} />)
           </button>
         </div>
+      )}
+      </>
       )}
     </div>
   );

@@ -79,6 +79,12 @@ export type Appointment = {
   effective_pay_mode: PayMode;
   dentist_pay: number;
   clinic_profit: number;
+  /** % y base de comisión que se aplican (de la atención o, si no tiene, del dentista) */
+  pct_effective: number;
+  commission_base: "gross" | "net";
+  /** Reparto sobre lo que el paciente YA pagó (igual que en Liquidaciones) */
+  paid_dentist_pay: number;
+  paid_clinic_share: number;
 };
 
 // ─── Validaciones ────────────────────────────────────────────────────────────
@@ -185,6 +191,8 @@ export async function getAppointments(filters?: {
         dentist_fixed: a.dentist_fixed,
       };
       const dentist_pay = computeDentistPay(costs, d);
+      // Liquidaciones calcula sobre lo efectivamente cobrado: mismo cálculo aquí
+      const paid_dentist_pay = computeDentistPay({ ...costs, base: a.paid_amount }, d);
       return {
       ...a,
       category: a.category ?? "general",
@@ -205,6 +213,10 @@ export async function getAppointments(filters?: {
       effective_pay_mode: effectivePayMode(costs, d),
       dentist_pay,
       clinic_profit: computeClinicProfit(a.amount, costs.lab_cost, costs.supplies_cost, dentist_pay),
+      pct_effective: Number(costs.dentist_pct ?? d.commission_pct ?? 0),
+      commission_base: d.commission_base === "net" ? "net" : "gross",
+      paid_dentist_pay,
+      paid_clinic_share: computeClinicProfit(a.paid_amount, costs.lab_cost, costs.supplies_cost, paid_dentist_pay),
       patient_name: a.patients?.full_name ?? "Paciente",
       patient_phone: a.patients?.phone ?? null,
       dentist_name: a.dentists?.full_name ?? "Dentista",

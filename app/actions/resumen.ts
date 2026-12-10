@@ -240,3 +240,154 @@ export async function toggleRecurringExpense(id: string, active: boolean): Promi
     return { error: (e as Error).message };
   }
 }
+
+// ─── Gastos variables (no fijos): marketing, insumos, mantención... ──────────
+
+export type VariableExpense = {
+  id: string;
+  date: string;
+  amount: number;
+  description: string;
+  payment_method: string;
+  category_id: string | null;
+  category_name: string | null;
+};
+
+export type ExpenseCategory = { id: string; name: string };
+
+export async function getExpenseCategories(): Promise<ExpenseCategory[]> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data } = await supabase
+      .from("cash_categories")
+      .select("id, name")
+      .eq("type", "expense")
+      .eq("active", true)
+      .order("name");
+    // Laboratorio y comisiones se registran solos desde sus secciones
+    return ((data ?? []) as ExpenseCategory[]).filter(
+      (c) => !/laboratorio|remuneraciones|comisiones/i.test(c.name)
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Gastos del mes que NO son fijos, ni pagos a laboratorio, ni liquidaciones. */
+export async function getVariableExpenses(month: string): Promise<VariableExpense[]> {
+  try {
+    monthSchema.parse(month);
+    const { supabase } = await getClinicId();
+    const { start, end } = monthRange(month);
+    const [{ data: movs }, { data: labPays }, { data: settlements }] = await Promise.all([
+      supabase
+        .from("cash_movements")
+        .select("id, date, amount, description, payment_method, category_id, cash_categories(name)")
+        .eq("type", "expense")
+        .is("voided_at", null)
+        .is("recurring_expense_id", null)
+        .gte("date", start)
+        .lt("date", end)
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase.from("lab_payments").select("cash_movement_id").not("cash_movement_id", "is", null),
+      supabase.from("dentist_settlements").select("cash_movement_id").not("cash_movement_id", "is", null),
+    ]);
+    const excluded = new Set([
+      ...(labPays ?? []).map((r: any) => r.cash_movement_id),
+      ...(settlements ?? []).map((r: any) => r.cash_movement_id),
+    ]);
+    return ((movs ?? []) as any[])
+      .filter((m) => !excluded.has(m.id))
+      .map((m) => ({
+        id: m.id,
+        date: m.date,
+        amount: m.amount,
+        description: m.description,
+        payment_method: m.payment_method,
+        category_id: m.category_id,
+        category_name: m.cash_categories?.name ?? null,
+      }));
+  } catch (err) {
+    console.warn("getVariableExpenses error:", err);
+    return [];
+  }
+}
+
+const expenseSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
+  category: z.string().trim().min(1, "Elige una categoría").max(80),
+  description: z.string().trim().max(255).optional(),
+  amount: z.coerce.number().int().positive("El monto debe ser mayor a 0"),
+  payment_method: z.enum(["cash", "transfer", "debit", "credit", "other"]),
+});
+
+/**
+ * Anota un gasto variable en la caja. `category` es el nombre de la categoría:
+ * si no existe (ej: "Marketing") se crea sola.
+ */
+export async function addVariableExpense(data: {
+  date: string;
+  category: string;
+  description?: string;
+  amount: number;
+  payment_method: string;
+}): Promise<{ error: string | null }> {
+  try {
+    const parsed = expenseSchema.safeParse(data);
+    if (!parsed.success) return { error: parsed.error.errors[0].message };
+    const { supabase, clinic_id, user_id } = await getClinicId();
+    const { category, description, ...rest } = parsed.data;
+
+    const { data: existing } = await supabase
+      .from("cash_categories")
+      .select("id")
+      .eq("type", "expense")
+      .ilike("name", category.replace(/[%_\\]/g, "\\$&"))
+      .limit(1)
+      .maybeSingle();
+    let category_id = (existing as any)?.id as string | undefined;
+    if (!category_id) {
+      const { data: created, error: catErr } = await supabase
+        .from("cash_categories")
+        .insert({ clinic_id, name: category, type: "expense" })
+        .select("id")
+        .single();
+      if (catErr) return { error: catErr.message };
+      category_id = (created as any).id;
+    }
+
+    const { error } = await supabase.from("cash_movements").insert({
+      clinic_id,
+      created_by: user_id,
+      type: "expense",
+      category_id,
+      description: description || category,
+      ...rest,
+    });
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Anula un gasto variable (no se borra: queda anulado en la caja). */
+export async function voidVariableExpense(id: string): Promise<{ error: string | null }> {
+  try {
+    const { supabase } = await getClinicId();
+    const { error } = await supabase
+      .from("cash_movements")
+      .update({ voided_at: new Date().toISOString(), void_reason: "Anulado desde Resultado del mes" })
+      .eq("id", id)
+      .eq("type", "expense");
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
