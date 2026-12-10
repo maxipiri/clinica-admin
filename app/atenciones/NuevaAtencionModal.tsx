@@ -101,6 +101,10 @@ export function NuevaAtencionModal({
   const [labCost, setLabCost] = useState(editing ? String(editing.lab_cost) : "0");
   const [suppliesCost, setSuppliesCost] = useState(editing ? String(editing.supplies_cost) : "0");
   const [crownQty, setCrownQty] = useState(startCrownQty);
+  // Prótesis: cuántas del mismo tipo en la misma atención (ej. superior + inferior = 2)
+  const [prosQty, setProsQty] = useState(
+    editing && editing.category === "prosthesis" ? Math.max(1, editing.crown_qty ?? 1) : 1
+  );
   const [crownUnit, setCrownUnit] = useState(String(startCrownUnit));
   const [material, setMaterial] = useState(
     prosthesisItems.find((t) => t.id === editing?.treatment_id)?.material ?? "acrilica"
@@ -136,6 +140,7 @@ export function NuevaAtencionModal({
     setLabCost("0");
     setSuppliesCost("0");
     setCrownQty(1);
+    setProsQty(1);
     setCrownUnit(String(CORONA_DEFAULT));
     if (!isEdit) setPaid(c === "prosthesis" ? String(ABONO_INICIAL_PROTESIS) : "0");
     if (c === "implant") {
@@ -152,11 +157,22 @@ export function NuevaAtencionModal({
     }
   }
 
-  function pickProsthesis(t: TreatmentItem) {
+  function pickProsthesis(t: TreatmentItem, qty = prosQty) {
     setTreatmentId(t.id);
-    setDescription(t.name);
-    setAmount(String(t.default_price));
-    setLabCost(String(t.lab_cost));
+    setDescription(qty > 1 ? `${qty} × ${t.name}` : t.name);
+    setAmount(String(t.default_price * qty));
+    setLabCost(String(t.lab_cost * qty));
+  }
+
+  /** Cambia la cantidad de prótesis: multiplica valor, laboratorio y el abono sugerido. */
+  function changeProsQty(next: number) {
+    const q = Math.max(1, next);
+    if (!isEdit && num(paid) === ABONO_INICIAL_PROTESIS * prosQty) {
+      setPaid(String(ABONO_INICIAL_PROTESIS * q));
+    }
+    setProsQty(q);
+    const t = prosthesisItems.find((x) => x.id === treatmentId);
+    if (t) pickProsthesis(t, q);
   }
 
   function pickFromSelect(items: TreatmentItem[], id: string) {
@@ -238,6 +254,7 @@ export function NuevaAtencionModal({
           <input type="hidden" name="lab_cost" value={calc.lab} />
           <input type="hidden" name="supplies_cost" value={calc.sup} />
           {isImplant && <input type="hidden" name="crown_qty" value={crownQty} />}
+          {category === "prosthesis" && <input type="hidden" name="crown_qty" value={prosQty} />}
           <input type="hidden" name="dentist_pay_mode" value={dentist ? payMode : ""} />
           {dentist && payMode === "commission" && (
             <input type="hidden" name="dentist_pct" value={Number(pct) || 0} />
@@ -414,6 +431,36 @@ export function NuevaAtencionModal({
                       </p>
                     </button>
                   ))}
+              </div>
+              <div className="flex items-center gap-3 pt-1">
+                <span className="text-xs font-semibold text-foreground">Cantidad</span>
+                <div className="flex items-center rounded-lg border border-border overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => changeProsQty(prosQty - 1)}
+                    className="px-2.5 py-1.5 hover:bg-accent disabled:opacity-40"
+                    disabled={prosQty <= 1}
+                    aria-label="Quitar una prótesis"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-9 text-center font-bold font-mono">{prosQty}</span>
+                  <button
+                    type="button"
+                    onClick={() => changeProsQty(prosQty + 1)}
+                    className="px-2.5 py-1.5 hover:bg-accent"
+                    aria-label="Agregar una prótesis"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {prosQty > 1
+                    ? selectedProsthesis
+                      ? `${prosQty} × ${formatCLP(selectedProsthesis.default_price)} = ${formatCLP(selectedProsthesis.default_price * prosQty)} · Lab ${formatCLP(selectedProsthesis.lab_cost * prosQty)}`
+                      : "Elige el tipo de prótesis"
+                    : "Ej: superior + inferior = 2"}
+                </span>
               </div>
               {selectedProsthesis && selectedProsthesis.lab_cost === 0 && (
                 <p className="text-xs text-amber-600">
