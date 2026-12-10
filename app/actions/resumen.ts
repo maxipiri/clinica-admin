@@ -4,8 +4,8 @@ import { getClinicId } from "@/lib/supabase/clinic";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getAppointments, type TreatmentCategory } from "@/app/actions/atenciones";
-import { cardFee } from "@/lib/card-fee";
-import { computeDentistPay, shareOfPayment } from "@/lib/dentist-pay";
+import { cardFeesByDay } from "@/lib/card-fee";
+import { computeDentistPay, completingPaymentId, dentistShareOfPayment } from "@/lib/dentist-pay";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -85,7 +85,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         // Caja del mes: gastos y otros ingresos
         supabase
           .from("cash_movements")
-          .select("id, type, amount, payment_method, appointment_id, cash_categories(name)")
+          .select("id, date, type, amount, payment_method, appointment_id, cash_categories(name)")
           .gte("date", start)
           .lt("date", end)
           .is("voided_at", null),
@@ -96,10 +96,11 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         supabase
           .from("cash_movements")
           .select(
-            `amount, payment_method,
+            `id, amount, payment_method,
              appointments_work!inner(id, date, amount, category, lab_cost, supplies_cost,
                dentist_pay_mode, dentist_pct, dentist_fixed, voided_at,
-               dentists(pay_mode, fixed_fee, commission_pct, commission_base))`
+               dentists(pay_mode, fixed_fee, commission_pct, commission_base),
+               cash_movements(id, date, amount, type, voided_at))`
           )
           .eq("type", "income")
           .is("voided_at", null)
@@ -126,10 +127,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     for (const m of (movs ?? []) as any[]) {
       if (m.type === "income") {
         collected += m.amount;
-        if (!m.appointment_id) {
-          other_income += m.amount;
-          card_fees += cardFee(m.amount, m.payment_method);
-        }
+        if (!m.appointment_id) other_income += m.amount;
       } else if (!excluded.has(m.id)) {
         expenses += m.amount;
         const name = m.cash_categories?.name ?? "Sin categoría";
@@ -146,7 +144,6 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       if (!a) continue;
       paid += p.amount;
       if (a.date >= start && a.date < end) paid_from_month += p.amount;
-      card_fees += cardFee(p.amount, p.payment_method);
       const d = {
         pay_mode: a.dentists?.pay_mode ?? "commission",
         fixed_fee: a.dentists?.fixed_fee ?? null,
@@ -164,10 +161,21 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         },
         d
       );
-      dentists += shareOfPayment(p.amount, a.amount, total);
+      const allIncomes = ((a.cash_movements ?? []) as any[]).filter((m) => !m.voided_at && m.type === "income");
+      dentists += dentistShareOfPayment({
+        category: a.category ?? "general",
+        paymentId: p.id,
+        payment: p.amount,
+        appointmentAmount: a.amount,
+        dentistTotal: total,
+        completingId: completingPaymentId(allIncomes, a.amount),
+      });
       const cat = a.category ?? "general";
       paidByCat.set(cat, (paidByCat.get(cat) ?? 0) + p.amount);
     }
+
+    // La máquina cobra por día sobre el total vendido con tarjeta ese día
+    card_fees = cardFeesByDay(((movs ?? []) as any[]).filter((m) => m.type === "income"));
 
     const lab = ((labOrders ?? []) as any[]).reduce((s, o) => s + (o.lab_cost ?? 0), 0);
     const supplies = appts.reduce((s, a) => s + a.supplies_cost, 0);

@@ -8,7 +8,8 @@ import {
   computeDentistPay,
   computeClinicProfit,
   effectivePayMode,
-  shareOfPayment,
+  completingPaymentId,
+  dentistShareOfPayment,
   type PayMode,
 } from "@/lib/dentist-pay";
 
@@ -202,15 +203,24 @@ export async function getAppointments(filters?: {
       };
       const dentist_pay = computeDentistPay(costs, d);
       // Cada pago le da a la doctora su parte proporcional (igual que en Liquidaciones)
-      const payments = ((a.cash_movements ?? []) as any[])
-        .filter((m) => !m.voided_at && m.type === "income")
+      const incomes = ((a.cash_movements ?? []) as any[]).filter((m) => !m.voided_at && m.type === "income");
+      const completingId = completingPaymentId(incomes, a.amount);
+      const payments = incomes
         .map((m) => ({
           id: m.id,
           date: m.date,
           amount: m.amount,
           payment_method: m.payment_method,
           description: m.description,
-          dentist_share: shareOfPayment(m.amount, a.amount, dentist_pay),
+          // Prótesis: la doctora recibe todo con el pago que la termina de pagar; lo demás, proporcional
+          dentist_share: dentistShareOfPayment({
+            category: a.category ?? "general",
+            paymentId: m.id,
+            payment: m.amount,
+            appointmentAmount: a.amount,
+            dentistTotal: dentist_pay,
+            completingId,
+          }),
           card_fee: cardFee(m.amount, m.payment_method),
         }))
         .sort((x, y) => x.date.localeCompare(y.date));
