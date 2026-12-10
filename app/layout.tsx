@@ -9,8 +9,8 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: {
-    default: "Clínica Admin",
-    template: "%s | Clínica Admin",
+    default: "Dentify Admin",
+    template: "%s | Dentify Admin",
   },
   description: "Sistema de administración para clínica dental",
 };

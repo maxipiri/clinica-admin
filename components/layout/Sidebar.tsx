@@ -32,15 +32,24 @@ export function Sidebar() {
 
   return (
     <aside className="hidden md:flex flex-col w-60 min-h-screen bg-sidebar border-r border-border shrink-0">
-      {/* Logo / nombre clínica */}
-      <div className="flex items-center gap-2 px-5 py-5 border-b border-border">
-        <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shrink-0">
-          <span className="text-primary-foreground text-sm font-bold">🦷</span>
-        </div>
-        <span className="font-semibold text-sm text-foreground leading-tight">
-          Clínica Admin
+      {/* Logo Dentify Admin: lleva al Resultado del mes */}
+      <Link
+        href="/dashboard"
+        className="flex items-center gap-2.5 px-4 py-4 border-b border-border hover:bg-accent/40 transition-colors"
+        title="Ir al Resultado del mes"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icon.png" alt="Dentify Admin" width={40} height={40} className="w-10 h-10 shrink-0" />
+        <span className="leading-tight">
+          <span className="block text-[17px] font-extrabold tracking-tight">
+            <span style={{ color: "#12305a" }}>Dentify</span>
+            <span style={{ color: "#0e9bd4" }}>Admin</span>
+          </span>
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Gestión clínica
+          </span>
         </span>
-      </div>
+      </Link>
 
       {/* Navegación */}
       <nav className="flex-1 py-4 px-3 space-y-1">
