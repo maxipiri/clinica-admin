@@ -24,6 +24,7 @@ import {
 import { CATEGORIES } from "@/app/atenciones/categories";
 import { GastosFijosClient } from "./GastosFijosClient";
 import { GastosClient } from "./GastosClient";
+import { SugerenciaSueldo } from "./SugerenciaSueldo";
 import { PanelPlegable } from "@/components/Plegable";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
 import { MontosProvider, Monto, OjoMonto, OjoTodos } from "@/components/MontosPrivados";
@@ -90,6 +91,7 @@ export default async function DashboardPage({
     "gastos",
     "variables",
     "fijos",
+    "maxi",
   ];
 
   return (
@@ -241,6 +243,7 @@ export default async function DashboardPage({
         </div>
 
         <div className="space-y-4">
+          <SugerenciaSueldo production={summary.production} profit={summary.profit} />
           <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
           <GastosFijosClient month={month} monthName={name} items={recurring} />
 
