@@ -196,7 +196,7 @@ export function LiquidacionesClient({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-2.5 rounded-lg bg-card border border-border">
-                <span className="text-muted-foreground block">Total Cobrado</span>
+                <span className="text-muted-foreground block">Pagado en el mes</span>
                 <span className="font-bold text-foreground text-sm">{formatCLP(preview.gross_total)}</span>
               </div>
               {preview.commission_base === "net" && (
@@ -210,42 +210,72 @@ export function LiquidacionesClient({
                 <span className="font-bold text-foreground text-sm">{formatCLP(preview.net_base)}</span>
               </div>
               <div className="p-2.5 rounded-lg bg-card border border-border">
-                <span className="text-muted-foreground block">Atenciones en el mes</span>
+                <span className="text-muted-foreground block">Atenciones con pagos este mes</span>
                 <span className="font-bold text-foreground text-sm">{preview.appointments.length} atenciones</span>
               </div>
             </div>
 
-            {/* Acordeón de atenciones incluidas */}
+            {/* Desglose por tratamiento: siempre visible */}
             {preview.appointments.length > 0 && (
-              <div className="border border-border rounded-lg bg-card overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setPreviewOpen(!previewOpen)}
-                  className="w-full px-3 py-2 text-xs font-semibold text-foreground flex items-center justify-between hover:bg-muted/50"
-                >
-                  <span>Ver detalle de {preview.appointments.length} tratamientos</span>
-                  {previewOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </button>
-
-                {previewOpen && (
-                  <div className="p-3 divide-y divide-border text-xs max-h-48 overflow-y-auto">
+              <div className="border border-border rounded-lg bg-card overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/60 text-muted-foreground">
+                    <tr>
+                      <th className="text-left font-semibold px-3 py-2">Fecha</th>
+                      <th className="text-left font-semibold px-3 py-2">Paciente / tratamiento</th>
+                      <th className="text-right font-semibold px-3 py-2">Valor</th>
+                      <th className="text-right font-semibold px-3 py-2">Pagado este mes</th>
+                      <th className="text-left font-semibold px-3 py-2">Regla</th>
+                      <th className="text-right font-semibold px-3 py-2">Parte doctora</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
                     {preview.appointments.map((a) => (
-                      <div key={a.id} className="py-1.5 flex items-center justify-between">
-                        <div>
-                          <span className="font-medium text-foreground">{a.description}</span>
-                          <span className="text-muted-foreground block">{a.patient_name} · {a.date}</span>
-                        </div>
-                        <div className="text-right">
-                          <span className="font-bold text-foreground">{formatCLP(a.paid_amount)}</span>
-                          <span className="text-muted-foreground block">
-                            Pago: {formatCLP(a.commission_amount)}
-                            {a.pay_mode === "fixed" ? " (fijo)" : ""}
+                      <tr key={a.id}>
+                        <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                          {a.date.slice(8, 10)}/{a.date.slice(5, 7)}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="font-semibold text-foreground block">{a.patient_name}</span>
+                          <span className="text-muted-foreground">
+                            {a.description}
+                            {a.lab_cost > 0 ? ` · lab ${formatCLP(a.lab_cost)}` : ""}
                           </span>
-                        </div>
-                      </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">{formatCLP(a.amount)}</td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {formatCLP(a.paid_amount)}
+                          {a.paid_amount < a.amount && (
+                            <span className="block text-[10px] text-amber-600 font-sans">abono</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{a.rule}</td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-primary">
+                          {formatCLP(a.commission_amount)}
+                          {a.paid_amount < a.amount && (
+                            <span className="block text-[10px] font-sans font-normal text-muted-foreground">
+                              de {formatCLP(a.dentist_total)}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
                     ))}
-                  </div>
-                )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="font-bold border-t border-border">
+                      <td className="px-3 py-2" colSpan={3}>
+                        Total ({preview.appointments.length} tratamientos)
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">{formatCLP(preview.gross_total)}</td>
+                      <td />
+                      <td className="px-3 py-2 text-right font-mono text-primary">{formatCLP(preview.amount_due)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+                <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">
+                  Se liquida lo que los pacientes pagaron en el mes. Si un tratamiento se abonó, aquí va la parte de ese abono;
+                  el resto se liquida el mes en que paguen el saldo.
+                </p>
               </div>
             )}
 
