@@ -126,26 +126,27 @@ export async function GET(request: Request) {
   };
   ws.addRow([]);
   const lines: [string, number][] = [
-    ["Producción (atenciones realizadas)", summary.production],
-    ["Pago a dentistas", -summary.dentists],
+    ["Pagaron los pacientes", summary.paid],
+    [`Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, -summary.card_fees],
+    ["Doctoras (su % de lo pagado)", -summary.paid_dentists],
     ["Laboratorio", -summary.lab],
     ["Insumos", -summary.supplies],
-    ["Gastos", -summary.expenses],
-    [`Comisión máquina (débito/crédito ${CARD_FEE_LABEL})`, -summary.card_fees],
+    ["Gastos (fijos y otros)", -summary.expenses],
   ];
   lines.forEach(([l, v]) => ws.addRow([l, v]));
-  const g = ws.addRow(["Ganancia real", summary.profit]);
+  const g = ws.addRow(["Le queda a la clínica", summary.clinic_keeps]);
   g.font = { bold: true };
   g.border = { top: { style: "thin" } };
   ws.addRow([]);
-  ws.addRow(["Entró a caja (abonos y pagos del mes)", summary.collected]);
-  ws.addRow(["Por cobrar de las atenciones del mes", summary.pending_from_month]);
+  ws.addRow(["Falta que paguen", summary.pending_from_month]);
+  ws.addRow(["Si todos pagan, a la clínica le quedaría", summary.profit]);
+  ws.addRow(["Valor total de las atenciones", summary.production]);
   ws.addRow(["Atenciones en el mes", summary.appointments_count]);
   ws.addRow([]);
-  const ch = ws.addRow(["Por categoría", "Atenciones", "Producción", "Ganancia clínica"]);
+  const ch = ws.addRow(["Por categoría", "Atenciones", "Pagaron", "Le queda a la clínica"]);
   ch.font = { bold: true, color: { argb: "FFFFFFFF" } };
   ch.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BRAND } }));
-  summary.by_category.forEach((c) => ws.addRow([catLabel(c.category), c.count, c.production, c.profit]));
+  summary.by_category.forEach((c) => ws.addRow([catLabel(c.category), c.count, c.paid, c.keeps]));
   ws.getColumn(2).numFmt = CLP;
   ws.getColumn(3).numFmt = CLP;
   ws.getColumn(4).numFmt = CLP;
