@@ -697,9 +697,13 @@ export function AtencionesClient({
                             </span>
                           </div>
                           <p className="text-muted-foreground pt-1">
-                            A {a.dentist_name} le tocan {formatCLP(a.paid_dentist_pay)} de lo pagado hasta ahora
-                            {pendingBalance > 0 ? ` (de ${formatCLP(a.dentist_pay)} en total)` : ""}. Cada pago se suma a su
-                            liquidación del mes en que se pagó.
+                            {a.category === "prosthesis"
+                              ? pendingBalance > 0
+                                ? `A ${a.dentist_name} se le paga completa (${formatCLP(a.dentist_pay)}) el mes en que se termine de pagar la prótesis. Los abonos no se liquidan.`
+                                : `A ${a.dentist_name} se le paga completa (${formatCLP(a.dentist_pay)}) en la liquidación del mes en que se terminó de pagar.`
+                              : `A ${a.dentist_name} le tocan ${formatCLP(a.paid_dentist_pay)} de lo pagado hasta ahora${
+                                  pendingBalance > 0 ? ` (de ${formatCLP(a.dentist_pay)} en total)` : ""
+                                }. Cada pago se suma a su liquidación del mes en que se pagó.`}
                           </p>
                         </div>
                       </div>
