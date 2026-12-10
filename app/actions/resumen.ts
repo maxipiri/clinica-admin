@@ -1,7 +1,6 @@
 "use server";
 
 import { getClinicId } from "@/lib/supabase/clinic";
-import { cardFee } from "@/lib/card-fee";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getAppointments, type TreatmentCategory } from "@/app/actions/atenciones";
@@ -20,7 +19,19 @@ export type MonthSummary = {
   collected: number; // ingresos que entraron a caja en el mes
   card_fees: number; // comisión de la máquina por pagos con débito/crédito del mes
   pending_from_month: number; // saldo por cobrar de las atenciones del mes
-  by_category: { category: TreatmentCategory; production: number; profit: number; count: number }[];
+  // ── Vista simple: SOLO lo que de verdad pagaron los pacientes ──
+  paid: number; // lo que pagaron (de las atenciones del mes)
+  paid_full: number; // de eso, atenciones pagadas completas
+  paid_dentists: number; // parte de las doctoras sobre lo pagado (igual que la liquidación)
+  clinic_keeps: number; // lo que le queda a la clínica = pagado - máquina - doctoras - lab - insumos - gastos
+  by_category: {
+    category: TreatmentCategory;
+    production: number;
+    profit: number;
+    count: number;
+    paid: number; // lo pagado en esa categoría
+    keeps: number; // lo que le queda a la clínica de lo pagado (ya con máquina, doctora, lab)
+  }[];
   expenses_by_category: { name: string; amount: number }[];
 };
 
@@ -58,6 +69,10 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     collected: 0,
     card_fees: 0,
     pending_from_month: 0,
+    paid: 0,
+    paid_full: 0,
+    paid_dentists: 0,
+    clinic_keeps: 0,
     by_category: [],
     expenses_by_category: [],
   };
@@ -86,13 +101,11 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     ]);
 
     let collected = 0;
-    let card_fees = 0;
     let expenses = 0;
     const byExpense = new Map<string, number>();
     for (const m of (movs ?? []) as any[]) {
       if (m.type === "income") {
         collected += m.amount;
-        card_fees += cardFee(m.amount, m.payment_method);
       }
       else if (!excluded.has(m.id)) {
         expenses += m.amount;
@@ -106,6 +119,11 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     const dentists = sum((a) => a.dentist_pay);
     const lab = sum((a) => a.lab_cost);
     const supplies = sum((a) => a.supplies_cost);
+    // Comisión de la máquina: la de los pagos de estas atenciones (igual que en Atenciones)
+    const card_fees = sum((a) => a.card_fee);
+    const paid = sum((a) => a.paid_amount);
+    const paid_full = sum((a) => (a.paid_amount >= a.amount ? a.amount : 0));
+    const paid_dentists = sum((a) => a.paid_dentist_pay);
 
     const cats: TreatmentCategory[] = ["prosthesis", "implant", "endodontics", "orthodontics", "aesthetics", "general"];
     const by_category = cats.map((category) => {
@@ -115,6 +133,8 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         count: list.length,
         production: list.reduce((s, a) => s + a.amount, 0),
         profit: list.reduce((s, a) => s + a.clinic_profit, 0),
+        paid: list.reduce((s, a) => s + a.paid_amount, 0),
+        keeps: list.reduce((s, a) => s + a.paid_clinic_share, 0),
       };
     });
 
@@ -130,6 +150,10 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       card_fees,
       collected,
       pending_from_month: sum((a) => Math.max(0, a.amount - a.paid_amount)),
+      paid,
+      paid_full,
+      paid_dentists,
+      clinic_keeps: paid - card_fees - paid_dentists - lab - supplies - expenses,
       by_category,
       expenses_by_category: [...byExpense.entries()]
         .map(([name, amount]) => ({ name, amount }))
