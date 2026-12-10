@@ -2,7 +2,7 @@
 
 import { getClinicId } from "@/lib/supabase/clinic";
 import { revalidatePath } from "next/cache";
-import { computeDentistPay, effectivePayMode, shareOfPayment } from "@/lib/dentist-pay";
+import { computeDentistPay, effectivePayMode, completingPaymentId, dentistShareOfPayment } from "@/lib/dentist-pay";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -122,9 +122,10 @@ export async function calculateSettlementPreview(
     const { data: pays, error: apptsError } = await supabase
       .from("cash_movements")
       .select(
-        `amount, appointment_id,
-         appointments_work!inner(id, date, description, amount, paid_amount, lab_cost, supplies_cost,
-           dentist_pay_mode, dentist_pct, dentist_fixed, dentist_id, voided_at, patients(full_name))`
+        `id, amount, appointment_id,
+         appointments_work!inner(id, date, description, amount, paid_amount, lab_cost, supplies_cost, category,
+           dentist_pay_mode, dentist_pct, dentist_fixed, dentist_id, voided_at, patients(full_name),
+           cash_movements(id, date, amount, type, voided_at))`
       )
       .eq("clinic_id", clinic_id)
       .eq("type", "income")
@@ -145,12 +146,13 @@ export async function calculateSettlementPreview(
     };
 
     // Agrupar los pagos del mes por atención
-    const byAppt = new Map<string, { a: any; paid: number }>();
+    const byAppt = new Map<string, { a: any; paid: number; payIds: string[] }>();
     for (const p of (pays ?? []) as any[]) {
       const a = p.appointments_work;
       if (!a) continue;
-      const cur = byAppt.get(a.id) ?? { a, paid: 0 };
+      const cur = byAppt.get(a.id) ?? { a, paid: 0, payIds: [] };
       cur.paid += p.amount;
+      cur.payIds.push(p.id);
       byAppt.set(a.id, cur);
     }
 
@@ -158,7 +160,7 @@ export async function calculateSettlementPreview(
     // (fijo o %, menos lab e insumos si la base es neta).
     let lab_discounts = 0;
     const appointments = [...byAppt.values()]
-      .map(({ a, paid }) => {
+      .map(({ a, paid, payIds }) => {
         const costs = {
           base: a.amount,
           lab_cost: a.lab_cost ?? 0,
@@ -172,6 +174,21 @@ export async function calculateSettlementPreview(
           lab_discounts += Math.round((paid * (costs.lab_cost + costs.supplies_cost)) / a.amount);
         }
         const total = computeDentistPay(costs, defaults);
+        const allIncomes = ((a.cash_movements ?? []) as any[]).filter((m) => !m.voided_at && m.type === "income");
+        const completingId = completingPaymentId(allIncomes, a.amount);
+        const share = payIds.reduce(
+          (s: number, id: string) =>
+            s +
+            dentistShareOfPayment({
+              category: a.category ?? "general",
+              paymentId: id,
+              payment: allIncomes.find((m) => m.id === id)?.amount ?? 0,
+              appointmentAmount: a.amount,
+              dentistTotal: total,
+              completingId,
+            }),
+          0
+        );
         return {
           id: a.id,
           date: a.date,
@@ -179,12 +196,16 @@ export async function calculateSettlementPreview(
           description: a.description,
           amount: a.amount,
           paid_amount: paid, // lo pagado EN ESTE MES por esta atención
-          commission_amount: shareOfPayment(paid, a.amount, total),
+          commission_amount: share,
           pay_mode,
           dentist_total: total,
           lab_cost: costs.lab_cost,
           rule:
-            pay_mode === "fixed"
+            a.category === "prosthesis"
+              ? share > 0
+                ? "Prótesis: completa al terminar de pagar"
+                : "Prótesis: abono (se paga al terminar)"
+              : pay_mode === "fixed"
               ? `Fijo ${new Intl.NumberFormat("es-CL").format(total)}`
               : `${costs.dentist_pct ?? defaults.commission_pct}%${defaults.commission_base === "net" ? " después de lab" : ""}`,
         };

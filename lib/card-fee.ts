@@ -16,3 +16,18 @@ export function cardFee(amount: number, method: string | null | undefined): numb
 
 /** "2,48%" para mostrar en pantalla. */
 export const CARD_FEE_LABEL = `${String(CARD_FEE_PCT).replace(".", ",")}%`;
+
+/**
+ * La máquina cobra por DÍA: el 2,48% del total vendido con tarjeta ese día.
+ * Recibe los pagos (fecha, monto, medio) y suma la comisión de cada día.
+ */
+export function cardFeesByDay(payments: { date: string; amount: number; payment_method: string | null }[]): number {
+  const perDay = new Map<string, number>();
+  for (const p of payments) {
+    if (!isCardPayment(p.payment_method)) continue;
+    perDay.set(p.date, (perDay.get(p.date) ?? 0) + p.amount);
+  }
+  let total = 0;
+  for (const dayTotal of perDay.values()) total += Math.round((dayTotal * CARD_FEE_PCT) / 100);
+  return total;
+}

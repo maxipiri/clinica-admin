@@ -85,6 +85,8 @@ export default async function DashboardPage({
       amount: a.amount,
       paid: a.paid_amount,
       lab: a.lab_cost,
+      dentist: a.dentist_name ?? "Doctora",
+      dentistPay: a.dentist_pay,
     }))
     .sort((x, y) => x.date.localeCompare(y.date));
   const name = monthName(month);
@@ -93,9 +95,9 @@ export default async function DashboardPage({
   const lines = [
     { label: "Pagaron los pacientes este mes", value: summary.paid, show: true },
     { label: "Otros ingresos", value: summary.other_income, show: summary.other_income !== 0 },
-    { label: `Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, value: -summary.card_fees || 0, show: true },
+    { label: `Comisión de la máquina (${CARD_FEE_LABEL} de lo vendido con tarjeta cada día)`, value: -summary.card_fees || 0, show: true },
     { label: "Doctoras (su parte de lo que se pagó)", value: -summary.dentists || 0, show: true },
-    { label: "Laboratorio (lo que se le paga este mes)", value: -summary.lab || 0, show: true },
+    { label: "Laboratorio (prótesis terminadas y lo facturado este mes)", value: -summary.lab || 0, show: true },
     { label: "Insumos", value: -summary.supplies || 0, show: summary.supplies !== 0 },
     { label: "Gastos (fijos y otros)", value: -summary.expenses || 0, show: true },
   ].filter((l) => l.show);
@@ -215,8 +217,8 @@ export default async function DashboardPage({
                 </span>
               </div>
               <p className="text-xs text-muted-foreground pt-2">
-                Todo se cuenta en el mes en que entra la plata: si una prótesis se abona este mes y se termina de pagar el
-                próximo, el saldo (y la parte de la doctora de ese saldo) aparece el próximo mes.
+                Todo se cuenta en el mes en que entra o sale la plata. Prótesis: el abono entra el mes en que se abona; al
+                terminarla entra el saldo y salen el laboratorio y la parte completa de la doctora.
               </p>
             </div>
           </div>
