@@ -22,6 +22,7 @@ export type MonthSummary = {
   dentists: number; // parte de las doctoras de los pagos del mes (igual que la liquidación)
   dentists_paid: number; // de eso, lo que ya se les pagó (Liquidaciones → Pagar marcados)
   card_fee_days: { date: string; total: number; fee: number }[]; // comisión de la máquina por día
+  income_days: { date: string; amount: number }[]; // todo lo que entró, por día
   lab: number; // laboratorio que se factura este mes (Cuentas por pagar)
   supplies: number; // insumos de las atenciones del mes
   expenses: number; // gastos del mes (fijos y otros), sin laboratorio ni liquidaciones
@@ -67,6 +68,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     dentists: 0,
     dentists_paid: 0,
     card_fee_days: [],
+    income_days: [],
     lab: 0,
     supplies: 0,
     expenses: 0,
@@ -186,6 +188,11 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
 
     // La máquina cobra por día sobre el total vendido con tarjeta ese día
     const incomeMovs = ((movs ?? []) as any[]).filter((m) => m.type === "income");
+    const incByDay = new Map<string, number>();
+    for (const m of incomeMovs) incByDay.set(m.date, (incByDay.get(m.date) ?? 0) + m.amount);
+    const income_days = [...incByDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, amount]) => ({ date, amount }));
     card_fees = cardFeesByDay(incomeMovs);
     // Detalle por día: la máquina cobra el 2,48% del total del día con tarjeta
     const byDay = new Map<string, { date: string; amount: number; payment_method: string }[]>();
@@ -238,6 +245,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       other_income,
       card_fees,
       card_fee_days,
+      income_days,
       dentists_paid,
       dentists,
       lab,
