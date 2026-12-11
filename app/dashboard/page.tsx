@@ -27,6 +27,8 @@ import { GastosClient } from "./GastosClient";
 import { SugerenciaSueldo } from "./SugerenciaSueldo";
 import { ProtesisEnCurso, type ProtesisItem } from "./ProtesisEnCurso";
 import { getAppointments } from "@/app/actions/atenciones";
+import { getBankStatus } from "@/app/actions/saldo";
+import { SaldoCuenta } from "./SaldoCuenta";
 import { PanelPlegable } from "@/components/Plegable";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
 import { MontosProvider, Monto, OjoMonto, OjoTodos } from "@/components/MontosPrivados";
@@ -67,12 +69,13 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring, variables, expenseCats, allAppts] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts, bank] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
     getExpenseCategories(),
     getAppointments(),
+    getBankStatus(),
   ]);
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
@@ -113,6 +116,7 @@ export default async function DashboardPage({
     "fijos",
     "maxi",
     "protesis",
+    "saldo",
   ];
 
   return (
@@ -271,6 +275,7 @@ export default async function DashboardPage({
         </div>
 
         <div className="space-y-4">
+          <SaldoCuenta status={bank} />
           <SugerenciaSueldo production={summary.paid} profit={summary.clinic_keeps} />
           <ProtesisEnCurso items={protesis} />
           <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
