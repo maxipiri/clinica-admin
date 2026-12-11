@@ -207,13 +207,41 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
 
               <div className="space-y-1 text-xs">
                 <Row label="Saldo anotado" value={s.base.amount} />
-                {s.card_in > 0 && <Row label="+ Pagos con tarjeta" value={s.card_in} />}
+                {s.card_in > 0 && <Row label="+ Llegó de la máquina" value={s.card_in} />}
                 {s.card_fees > 0 && <Row label={`− Comisión máquina (${CARD_FEE_LABEL} por día)`} value={-s.card_fees} />}
                 {s.transfer_in > 0 && <Row label="+ Transferencias recibidas" value={s.transfer_in} />}
                 {s.deposits > 0 && <Row label="+ Efectivo depositado" value={s.deposits} />}
                 {s.bank_out > 0 && <Row label="− Gastos pagados desde la cuenta" value={-s.bank_out} />}
                 {s.withdrawals > 0 && <Row label="− Retiros a efectivo" value={-s.withdrawals} />}
               </div>
+
+              {s.card_pending.length > 0 && (
+                <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs space-y-1">
+                  <p className="font-semibold text-sky-900">Por llegar de la máquina</p>
+                  {s.card_pending.map((p) => (
+                    <div key={p.arrives} className="flex justify-between">
+                      <span className="text-sky-900/80">
+                        Llega el {p.arrives.split("-").reverse().slice(0, 2).join("/")}{" "}
+                        <span className="text-[11px]">
+                          (<Monto k="saldo" value={p.gross} /> − comisión <Monto k="saldo" value={p.fee} />)
+                        </span>
+                      </span>
+                      <span className="font-mono font-semibold text-sky-900">
+                        <Monto k="saldo" value={p.gross - p.fee} />
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between border-t border-sky-200 pt-1 font-semibold text-sky-900">
+                    <span>Cuando llegue, la cuenta quedará en</span>
+                    <span className="font-mono">
+                      <Monto
+                        k="saldo"
+                        value={s.expected + s.card_pending.reduce((t, p) => t + p.gross - p.fee, 0)}
+                      />
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
                 <div>
@@ -326,8 +354,8 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
               )}
 
               <p className="text-[11px] text-muted-foreground">
-                Lo de la máquina llega al día hábil siguiente: un pago con tarjeta de hoy puede no aparecer aún en el
-                banco.
+                Lo de la máquina se suma al día hábil siguiente al pago (viernes y sábado → lunes). El efectivo se suma
+                a la cuenta cuando aprietas &quot;Lo deposité&quot;.
               </p>
             </>
           )}
