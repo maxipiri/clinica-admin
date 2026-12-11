@@ -12,7 +12,7 @@ import {
   Lock,
   AlertTriangle,
 } from "lucide-react";
-import { CARD_FEE_LABEL, CARD_FEE_PCT } from "@/lib/card-fee";
+import { CARD_FEE_LABEL, CARD_FEE_PCT, cardArrivalDate } from "@/lib/card-fee";
 import { formatCLP } from "@/lib/utils";
 import {
   createMovement,
@@ -461,7 +461,8 @@ export function CajaClient({
             Comisión {CARD_FEE_LABEL}: <strong className="text-rose-600">−{formatCLP(cardDayFee)}</strong>
           </span>
           <span className="text-muted-foreground">
-            Llega a la cuenta: <strong className="text-emerald-600">{formatCLP(cardDay - cardDayFee)}</strong>
+            Llega a la cuenta el {cardArrivalDate(date).split("-").reverse().slice(0, 2).join("/")}:{" "}
+            <strong className="text-emerald-600">{formatCLP(cardDay - cardDayFee)}</strong>
           </span>
         </div>
       )}

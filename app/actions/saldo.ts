@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getClinicId } from "@/lib/supabase/clinic";
-import { cardFeesByDay, isCardPayment } from "@/lib/card-fee";
+import { cardFeesByDay, isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 
 /**
  * Saldo en cuenta: parte del saldo real del banco que anota el usuario y desde
@@ -48,6 +48,8 @@ export type BankStatus = {
   cash_out: number;
   lines: BankLine[];
   checks: BankEntry[]; // últimos saldos anotados (para ver diferencias)
+  /** Pagos con tarjeta que todavía no llegan a la cuenta (llegan al día hábil siguiente). */
+  card_pending: { arrives: string; gross: number; fee: number }[];
 };
 
 const EMPTY: Omit<BankStatus, "ready"> = {
@@ -65,6 +67,7 @@ const EMPTY: Omit<BankStatus, "ready"> = {
   cash_out: 0,
   lines: [],
   checks: [],
+  card_pending: [],
 };
 
 const METHOD_LABEL: Record<string, string> = {
@@ -97,11 +100,15 @@ export async function getBankStatus(): Promise<BankStatus> {
     const cashStartAt = cashBase?.created_at ?? base.created_at;
     const since = Date.parse(cashStartAt) < Date.parse(base.created_at) ? cashStartAt : base.created_at;
 
+    // Tarjetas: se traen también las de unos días antes del saldo anotado,
+    // porque llegan a la cuenta al día hábil siguiente.
+    const [by, bm, bd] = base.date.split("-").map(Number);
+    const cardFrom = new Date(Date.UTC(by, bm - 1, bd - 5)).toISOString().slice(0, 10);
     const { data: movData } = await supabase
       .from("cash_movements")
       .select("id, date, type, amount, payment_method, description, created_at")
       .is("voided_at", null)
-      .gt("created_at", since)
+      .or(`created_at.gt.${since},and(type.eq.income,payment_method.in.(debit,credit),date.gte.${cardFrom})`)
       .order("created_at", { ascending: false })
       .limit(1000);
     const movs = (movData ?? []) as {
@@ -130,10 +137,35 @@ export async function getBankStatus(): Promise<BankStatus> {
     const cardPays: { date: string; amount: number; payment_method: string }[] = [];
     const lines: BankLine[] = [];
 
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+    const pendingPays: { date: string; amount: number; payment_method: string }[] = [];
+
     for (const m of movs) {
       const isCash = m.payment_method === "cash";
-      const counts = isCash ? afterCash(m.created_at) : afterBank(m.created_at);
-      if (!counts) continue;
+      const isCardIncome = m.type === "income" && isCardPayment(m.payment_method);
+      if (isCardIncome) {
+        // La máquina deposita al día hábil siguiente al pago
+        const arrives = cardArrivalDate(m.date);
+        if (arrives > today) {
+          pendingPays.push(m);
+          lines.push({
+            id: m.id,
+            when: m.created_at,
+            date: m.date,
+            label: `${m.description} (llega el ${arrives.split("-").reverse().slice(0, 2).join("/")})`,
+            amount: m.amount,
+            where: "bank",
+            method: `${METHOD_LABEL[m.payment_method] ?? m.payment_method} · por llegar`,
+          });
+          continue;
+        }
+        // Ya llegó: cuenta si llegó después del día en que se anotó el saldo,
+        // o si se registró después de anotarlo (pago anotado tarde).
+        if (!(arrives > base.date || afterBank(m.created_at))) continue;
+      } else {
+        const counts = isCash ? afterCash(m.created_at) : afterBank(m.created_at);
+        if (!counts) continue;
+      }
       const sign = m.type === "income" ? 1 : -1;
       if (isCash) {
         if (m.type === "income") cash_in += m.amount;
@@ -181,6 +213,18 @@ export async function getBankStatus(): Promise<BankStatus> {
     }
 
     const card_fees = cardFeesByDay(cardPays);
+    const pendingByArrival = new Map<string, { date: string; amount: number; payment_method: string }[]>();
+    for (const p of pendingPays) {
+      const a = cardArrivalDate(p.date);
+      pendingByArrival.set(a, [...(pendingByArrival.get(a) ?? []), p]);
+    }
+    const card_pending = Array.from(pendingByArrival.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([arrives, pays]) => ({
+        arrives,
+        gross: pays.reduce((t, p) => t + p.amount, 0),
+        fee: cardFeesByDay(pays),
+      }));
     const expected = base.amount + card_in - card_fees + transfer_in - bank_out + deposits - withdrawals;
     const cash = (cashBase?.amount ?? 0) + cash_in - cash_out - depositsCash + withdrawalsCash;
 
@@ -202,6 +246,7 @@ export async function getBankStatus(): Promise<BankStatus> {
       cash_out,
       lines: lines.slice(0, 40),
       checks: balances.slice(0, 5),
+      card_pending,
     };
   } catch {
     return { ready: false, ...EMPTY };
