@@ -27,7 +27,7 @@ import { GastosClient } from "./GastosClient";
 import { SugerenciaSueldo } from "./SugerenciaSueldo";
 import { ProtesisEnCurso, type ProtesisItem } from "./ProtesisEnCurso";
 import { getAppointments } from "@/app/actions/atenciones";
-import { getBankStatus, getPaidIncomeIds } from "@/app/actions/saldo";
+import { getBankStatus, getPaidIncomeIds, getMyFirstName } from "@/app/actions/saldo";
 import { VistaSimple, type VistaSimpleData } from "./VistaSimple";
 import { CierreMes } from "./CierreMes";
 import { getLabBillingSummary } from "@/app/actions/laboratorio";
@@ -74,7 +74,7 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labBills] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labBills, nombre] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
@@ -83,6 +83,7 @@ export default async function DashboardPage({
     getBankStatus(),
     getPaidIncomeIds(),
     getLabBillingSummary(),
+    getMyFirstName(),
   ]);
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
@@ -208,7 +209,7 @@ export default async function DashboardPage({
         prevName={monthName(shiftMonth(todayCL.slice(0, 7), -1)).toLowerCase()}
       />
       {simple.ready ? (
-        <VistaSimple data={simple} />
+        <VistaSimple data={simple} nombre={nombre} hoy={todayCL} />
       ) : (
         <p className="p-4 rounded-xl border border-sky-200 bg-sky-50 text-sm text-sky-900">
           Anota el saldo de tu cuenta del banco en el panel de abajo para ver cuánta plata tienes disponible.
