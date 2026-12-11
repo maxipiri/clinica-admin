@@ -1,8 +1,8 @@
 "use client";
 
-import { Wallet, HandCoins, PiggyBank } from "lucide-react";
-import { Monto, OjoMonto } from "@/components/MontosPrivados";
-import { cn } from "@/lib/utils";
+import { useEffect, useState } from "react";
+import { Monto, OjoMonto, useMontos } from "@/components/MontosPrivados";
+import { cn, formatCLP } from "@/lib/utils";
 
 export type VistaSimpleData = {
   ready: boolean; // hay saldo del banco anotado
@@ -16,99 +16,149 @@ export type VistaSimpleData = {
   pendingOwed: number; // de eso, lo que será de las doctoras
 };
 
-const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+const VERDE = "#0f9f6e";
+const MARINO = ["#12305a", "#3d5f91", "#7590b8"];
+const AMBAR = "#f2a600";
+const CELESTE = "#0e9bd4";
 
-/** Los 3 números del día a día: plata que hay, la que no es tuya y la disponible. */
-export function VistaSimple({ data }: { data: VistaSimpleData }) {
-  const owed = data.owedDentists.reduce((t, d) => t + d.amount, 0);
+function fechaLarga(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const s = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long" }).format(
+    new Date(y, m - 1, d, 12)
+  );
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function saludo() {
+  const h = Number(
+    new Intl.DateTimeFormat("es-CL", { hour: "numeric", hour12: false, timeZone: "America/Santiago" }).format(new Date())
+  );
+  return h < 12 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
+}
+function diaLlegada(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric" }).format(new Date(y, m - 1, d, 12));
+}
+
+/**
+ * Inicio: cuánto puedes usar, y una barra que muestra cómo se reparte la plata
+ * que hay entre lo disponible y lo que no es tuyo.
+ */
+export function VistaSimple({ data, nombre, hoy }: { data: VistaSimpleData; nombre: string; hoy: string }) {
+  const { isHidden } = useMontos();
+  const oculto = isHidden("simple");
+  const [hola, setHola] = useState("Hola");
+  const [listo, setListo] = useState(false);
+  useEffect(() => {
+    setHola(saludo());
+    const t = requestAnimationFrame(() => setListo(true));
+    return () => cancelAnimationFrame(t);
+  }, []);
+
   const plata = data.bank + data.cash;
   const owedLab = data.owedLabs.reduce((t, l) => t + l.amount, 0);
+  const owed = data.owedDentists.reduce((t, d) => t + d.amount, 0);
   const noEsTuya = owed + data.reserveProtesis + owedLab;
   const disponible = plata - noEsTuya;
 
+  // Partes de la barra (de izquierda a derecha)
+  const partes = [
+    { key: "disp", label: "Disponible", value: Math.max(0, disponible), color: VERDE },
+    ...data.owedDentists.map((d, i) => ({
+      key: `doc-${d.name}`,
+      label: d.name,
+      value: d.amount,
+      color: MARINO[i % MARINO.length],
+    })),
+    ...data.owedLabs.map((l) => ({ key: `lab-${l.name}`, label: `Lab. ${l.name}`, value: l.amount, color: CELESTE })),
+    ...(data.reserveProtesis > 0
+      ? [{ key: "pro", label: "Guardar prótesis", value: data.reserveProtesis, color: AMBAR }]
+      : []),
+  ].filter((p) => p.value > 0);
+  const total = Math.max(1, partes.reduce((t, p) => t + p.value, 0));
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+    <section aria-labelledby="hola" className="space-y-4">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Tu plata hoy</h1>
-          <p className="text-sm text-muted-foreground">Lo que hay, lo que no es tuyo y lo que puedes usar.</p>
+          <p className="text-sm text-muted-foreground">{fechaLarga(hoy)}</p>
+          <h1 id="hola" className="font-display text-[28px] leading-tight font-bold tracking-tight text-[#12305a]">
+            {hola}
+            {nombre ? `, ${nombre}` : ""}
+          </h1>
         </div>
         <OjoMonto k="simple" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="p-5 rounded-xl border border-border bg-card">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
-            <Wallet className="w-4 h-4 text-sky-600" /> 1 · Plata que hay
-          </p>
-          <p className="text-3xl font-extrabold text-foreground mt-1">
-            <Monto k="simple" value={plata} />
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Cuenta <Monto k="simple" value={data.bank} />
-            {data.cash > 0 && (
-              <>
-                {" "}+ efectivo <Monto k="simple" value={data.cash} />
-              </>
-            )}
-          </p>
+      <div className="rounded-2xl bg-card border border-[#e3eaf2] px-5 py-5 sm:px-7 sm:py-6">
+        <p className="text-sm text-muted-foreground">Disponible para usar</p>
+        <p
+          className={cn(
+            "font-display font-bold tracking-tight leading-none mt-1 text-[44px] sm:text-[56px]",
+            disponible >= 0 ? "text-[#0f9f6e]" : "text-rose-600"
+          )}
+        >
+          <Monto k="simple" value={disponible} />
+        </p>
+        {disponible < 0 && !oculto && (
+          <p className="text-sm text-rose-700 mt-2">Lo que debes es más de lo que hay en la cuenta.</p>
+        )}
+
+        {/* La barra: cómo se reparte la plata que hay */}
+        <div
+          className="flex h-3 rounded-full overflow-hidden bg-muted mt-5"
+          role="img"
+          aria-label={
+            oculto
+              ? "Reparto de la plata (montos ocultos)"
+              : `De ${formatCLP(plata)}: ${partes.map((p) => `${p.label} ${formatCLP(p.value)}`).join(", ")}`
+          }
+        >
+          {!oculto &&
+            partes.map((p, i) => (
+              <span
+                key={p.key}
+                className={cn("h-full motion-safe:transition-[width] motion-safe:duration-700 ease-out", i > 0 && "border-l-2 border-card")}
+                style={{ width: listo ? `${(p.value / total) * 100}%` : "0%", background: p.color }}
+              />
+            ))}
         </div>
 
-        <div className="p-5 rounded-xl border border-rose-200 bg-card">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
-            <HandCoins className="w-4 h-4 text-rose-600" /> 2 · No es tuya
-          </p>
-          <p className="text-3xl font-extrabold text-rose-600 mt-1">
-            <Monto k="simple" value={noEsTuya} />
-          </p>
-          <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
-            {data.owedDentists.map((d) => (
-              <p key={d.name}>
-                Se le debe a {d.name}: <Monto k="simple" value={d.amount} />
-              </p>
-            ))}
-            {data.owedLabs.map((l) => (
-              <p key={l.name}>
-                Se le debe al laboratorio {l.name}: <Monto k="simple" value={l.amount} />
-              </p>
-            ))}
-            {data.reserveProtesis > 0 && (
-              <p>
-                Guardar para entregar prótesis: <Monto k="simple" value={data.reserveProtesis} />
-              </p>
-            )}
-            {noEsTuya === 0 && <p>No le debes nada a nadie.</p>}
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 mt-4">
+          {partes.map((p) => (
+            <div key={p.key}>
+              <dt className="text-[13px] text-muted-foreground flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ background: p.color }} aria-hidden />
+                {p.key.startsWith("doc-") ? `Se le debe a ${p.label}` : p.label}
+              </dt>
+              <dd className="font-semibold text-[15px] text-[#12305a] tabular-nums">
+                <Monto k="simple" value={p.value} />
+              </dd>
+            </div>
+          ))}
+          <div className="sm:border-l sm:pl-6 border-[#e3eaf2]">
+            <dt className="text-[13px] text-muted-foreground">En la cuenta{data.cash > 0 ? " y en efectivo" : ""}</dt>
+            <dd className="font-semibold text-[15px] text-[#12305a] tabular-nums">
+              <Monto k="simple" value={plata} />
+            </dd>
           </div>
-        </div>
-
-        <div className="p-5 rounded-xl border-2 border-emerald-300 bg-card">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
-            <PiggyBank className="w-4 h-4 text-emerald-600" /> 3 · Disponible
-          </p>
-          <p className={cn("text-4xl font-extrabold mt-1", disponible >= 0 ? "text-emerald-600" : "text-rose-600")}>
-            <Monto k="simple" value={disponible} />
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {disponible >= 0 ? "Es lo único que puedes gastar." : "Ojo: lo que debes es más de lo que hay."}
-          </p>
-        </div>
+        </dl>
       </div>
 
       {data.pendingCardNet > 0 && (
-        <p className="text-xs text-muted-foreground px-1">
-          Además, {data.pendingCardArrives ? `el ${ddmm(data.pendingCardArrives)}` : "pronto"} llegan{" "}
-          <strong className="text-foreground">
+        <p className="text-sm text-muted-foreground px-1">
+          {data.pendingCardArrives ? `El ${diaLlegada(data.pendingCardArrives)}` : "Pronto"} llegan{" "}
+          <span className="font-semibold text-[#12305a]">
             <Monto k="simple" value={data.pendingCardNet} />
-          </strong>{" "}
+          </span>{" "}
           de la máquina
           {data.pendingOwed > 0 && (
             <>
-              {" "}(de eso, <Monto k="simple" value={data.pendingOwed} /> es de las doctoras)
+              ; de eso, <Monto k="simple" value={data.pendingOwed} /> es de las doctoras
             </>
           )}
           .
         </p>
       )}
-    </div>
+    </section>
   );
 }
