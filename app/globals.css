@@ -10,6 +10,10 @@
 
   /* Radio de borde */
   --radius: 0.5rem;
+
+  /* Tipografía: Onest (texto) y Bricolage Grotesque (títulos y cifras grandes) */
+  --font-sans: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-onest), ui-sans-serif, sans-serif;
 }
 
 /* Conecta las clases de Tailwind (bg-card, text-muted-foreground, border-border...)
@@ -98,4 +102,16 @@ body {
 /* Soporte safe-area en móviles (notch / barra inferior iOS) */
 .safe-area-pb {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Títulos de cada pantalla con la letra de marca */
+h1 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* Montos: misma letra que el texto, con cifras del mismo ancho para que se alineen */
+.font-mono {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }

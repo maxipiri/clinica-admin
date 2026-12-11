@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Onest, Bricolage_Grotesque } from "next/font/google";
 import "./globals.css";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { headers } from "next/headers";
 
-const inter = Inter({ subsets: ["latin"] });
+// Onest para leer (texto y montos); Bricolage Grotesque para títulos y números grandes
+const onest = Onest({ subsets: ["latin"], variable: "--font-onest", display: "swap" });
+const bricolage = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-bricolage", display: "swap" });
 
 export const metadata: Metadata = {
   title: {
@@ -33,7 +35,7 @@ export default async function RootLayout({
 
   return (
     <html lang="es">
-      <body className={inter.className}>
+      <body className={`${onest.variable} ${bricolage.variable} font-sans antialiased`}>
         {isAuthRoute ? (
           // Layout limpio para auth
           <>{children}</>
