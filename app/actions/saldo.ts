@@ -334,3 +334,20 @@ export async function getPaidIncomeIds(): Promise<string[]> {
     return [];
   }
 }
+
+/** Primer nombre del usuario para el saludo (vacío si no tiene nombre guardado). */
+export async function getMyFirstName(): Promise<string> {
+  try {
+    const { supabase, user_id } = await getClinicId();
+    const { data } = await supabase.from("profiles").select("full_name").eq("id", user_id).maybeSingle();
+    let name = String(data?.full_name ?? "").trim();
+    if (!name) {
+      const { data: u } = await supabase.auth.getUser();
+      const meta = (u.user?.user_metadata ?? {}) as Record<string, unknown>;
+      name = String(meta.full_name ?? meta.name ?? "").trim();
+    }
+    return name.split(/\s+/)[0] ?? "";
+  } catch {
+    return "";
+  }
+}
