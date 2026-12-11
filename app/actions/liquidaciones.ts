@@ -3,6 +3,11 @@
 import { getClinicId } from "@/lib/supabase/clinic";
 import { revalidatePath } from "next/cache";
 import { computeDentistPay, effectivePayMode, completingPaymentId, dentistShareOfPayment } from "@/lib/dentist-pay";
+import { cardArrivalDate, isCardPayment } from "@/lib/card-fee";
+
+function todaySantiago() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+}
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -23,6 +28,17 @@ export type Settlement = {
   items_count?: number;
 };
 
+/** Un pago del paciente y la parte que le toca a la doctora por ese pago. */
+export type PayoutLine = {
+  id: string; // id del pago del paciente (cash_movement)
+  date: string;
+  amount: number;
+  method: string;
+  share: number; // parte de la doctora por este pago
+  paid_on: string | null; // fecha en que ya se le pagó a la doctora
+  arrives: string | null; // tarjeta que todavía no llega a la cuenta: fecha en que llega
+};
+
 export type SettlementPreview = {
   dentist_id: string;
   dentist_name: string;
@@ -35,6 +51,14 @@ export type SettlementPreview = {
   lab_discounts: number;
   net_base: number;
   amount_due: number;
+  /** Ya pagado a la doctora (de lo de este mes) */
+  paid_total: number;
+  /** Falta pagarle y la plata ya está en la cuenta / caja */
+  ready_total: number;
+  /** Falta pagarle, pero es tarjeta que aún no llega */
+  waiting_total: number;
+  /** false si falta crear las tablas de pagos en Supabase */
+  payouts_ready: boolean;
   appointments: {
     id: string;
     date: string;
@@ -50,6 +74,8 @@ export type SettlementPreview = {
     lab_cost: number;
     /** Regla aplicada, para mostrar: "40% después de lab" o "Fijo $250.000" */
     rule: string;
+    /** Cada pago del paciente en el mes, con lo que le toca a la doctora */
+    payments: PayoutLine[];
   }[];
 };
 
@@ -122,7 +148,7 @@ export async function calculateSettlementPreview(
     const { data: pays, error: apptsError } = await supabase
       .from("cash_movements")
       .select(
-        `id, amount, appointment_id,
+        `id, amount, date, payment_method, appointment_id,
          appointments_work!inner(id, date, description, amount, paid_amount, lab_cost, supplies_cost, category,
            dentist_pay_mode, dentist_pct, dentist_fixed, dentist_id, voided_at, patients(full_name),
            cash_movements(id, date, amount, type, voided_at))`
@@ -147,6 +173,7 @@ export async function calculateSettlementPreview(
 
     // Agrupar los pagos del mes por atención
     const byAppt = new Map<string, { a: any; paid: number; payIds: string[] }>();
+    const payInfo = new Map<string, { date: string; amount: number; method: string }>();
     for (const p of (pays ?? []) as any[]) {
       const a = p.appointments_work;
       if (!a) continue;
@@ -154,7 +181,32 @@ export async function calculateSettlementPreview(
       cur.paid += p.amount;
       cur.payIds.push(p.id);
       byAppt.set(a.id, cur);
+      payInfo.set(p.id, { date: p.date, amount: p.amount, method: p.payment_method });
     }
+
+    // ¿Qué pagos ya se le pagaron a la doctora?
+    const paidOn = new Map<string, string>();
+    let payouts_ready = true;
+    const incomeIds = [...payInfo.keys()];
+    if (incomeIds.length > 0) {
+      const { data: done, error: doneErr } = await supabase
+        .from("dentist_payout_items")
+        .select("income_movement_id, dentist_payouts!inner(date, voided_at)")
+        .in("income_movement_id", incomeIds)
+        .is("dentist_payouts.voided_at", null);
+      if (doneErr) payouts_ready = false;
+      for (const d of (done ?? []) as any[]) paidOn.set(d.income_movement_id, d.dentist_payouts?.date ?? "");
+    }
+    // Liquidaciones antiguas marcadas como pagadas: todo ese mes cuenta como pagado
+    const { data: oldPaid } = await supabase
+      .from("dentist_settlements")
+      .select("paid_at")
+      .eq("dentist_id", dentist_id)
+      .eq("month", startDate)
+      .eq("status", "paid")
+      .maybeSingle();
+    const oldPaidOn = oldPaid?.paid_at ? String(oldPaid.paid_at).slice(0, 10) : null;
+    const today = todaySantiago();
 
     // A la doctora le toca, de cada pago, su parte proporcional del total de la atención
     // (fijo o %, menos lab e insumos si la base es neta).
@@ -189,6 +241,29 @@ export async function calculateSettlementPreview(
             }),
           0
         );
+        const payments: PayoutLine[] = payIds
+          .map((pid: string) => {
+            const info = payInfo.get(pid)!;
+            const lineShare = dentistShareOfPayment({
+              category: a.category ?? "general",
+              paymentId: pid,
+              payment: allIncomes.find((m) => m.id === pid)?.amount ?? info.amount,
+              appointmentAmount: a.amount,
+              dentistTotal: total,
+              completingId,
+            });
+            const arrival = isCardPayment(info.method) ? cardArrivalDate(info.date) : null;
+            return {
+              id: pid,
+              date: info.date,
+              amount: info.amount,
+              method: info.method,
+              share: lineShare,
+              paid_on: paidOn.get(pid) ?? oldPaidOn,
+              arrives: arrival && arrival > today ? arrival : null,
+            };
+          })
+          .sort((x: PayoutLine, y: PayoutLine) => x.date.localeCompare(y.date));
         return {
           id: a.id,
           date: a.date,
@@ -208,6 +283,7 @@ export async function calculateSettlementPreview(
               : pay_mode === "fixed"
               ? `Fijo ${new Intl.NumberFormat("es-CL").format(total)}`
               : `${costs.dentist_pct ?? defaults.commission_pct}%${defaults.commission_base === "net" ? " después de lab" : ""}`,
+          payments,
         };
       })
       .sort((x, y) => x.date.localeCompare(y.date));
@@ -217,6 +293,15 @@ export async function calculateSettlementPreview(
     const net_base = Math.max(0, gross_total - lab_discounts);
     const commission_pct = defaults.commission_pct;
     const amount_due = appointments.reduce((sum, a) => sum + a.commission_amount, 0);
+    let paid_total = 0,
+      ready_total = 0,
+      waiting_total = 0;
+    for (const ap of appointments)
+      for (const l of ap.payments) {
+        if (l.paid_on) paid_total += l.share;
+        else if (l.arrives) waiting_total += l.share;
+        else ready_total += l.share;
+      }
 
     return {
       data: {
@@ -231,6 +316,10 @@ export async function calculateSettlementPreview(
         lab_discounts,
         net_base,
         amount_due,
+        paid_total,
+        ready_total,
+        waiting_total,
+        payouts_ready,
         appointments,
       },
       error: null,
@@ -345,6 +434,176 @@ export async function paySettlement(data: {
 
     revalidatePath("/liquidaciones");
     revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+// ─── Pagos a doctores por partes ───────────────────────────────────────────────
+
+const METHOD_LABEL: Record<string, string> = {
+  cash: "Efectivo",
+  debit: "Débito",
+  credit: "Crédito",
+  transfer: "Transferencia",
+  other: "Otro",
+};
+
+export type Payout = {
+  id: string;
+  dentist_id: string;
+  dentist_name: string;
+  date: string;
+  amount: number;
+  payment_method: string;
+  method_label: string;
+  items: number;
+  voided: boolean;
+};
+
+/** Pagos hechos a doctores (más recientes primero). */
+export async function getPayouts(): Promise<Payout[]> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data, error } = await supabase
+      .from("dentist_payouts")
+      .select("id, dentist_id, date, amount, payment_method, voided_at, dentists(full_name), dentist_payout_items(id)")
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(60);
+    if (error) return [];
+    return ((data ?? []) as any[]).map((p) => ({
+      id: p.id,
+      dentist_id: p.dentist_id,
+      dentist_name: p.dentists?.full_name ?? "Doctor",
+      date: p.date,
+      amount: p.amount,
+      payment_method: p.payment_method,
+      method_label: METHOD_LABEL[p.payment_method] ?? p.payment_method,
+      items: (p.dentist_payout_items ?? []).length,
+      voided: !!p.voided_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Paga a la doctora solo los pagos de pacientes elegidos: registra el egreso en caja
+ * y los marca como pagados para que no se vuelvan a pagar.
+ */
+export async function payDentistItems(data: {
+  dentist_id: string;
+  monthStr: string; // YYYY-MM
+  income_ids: string[];
+  payment_method: string;
+}): Promise<{ error: string | null; amount?: number }> {
+  try {
+    if (!data.income_ids?.length) return { error: "Marca al menos un tratamiento para pagar" };
+    if (!["transfer", "cash", "other", "debit", "credit"].includes(data.payment_method)) {
+      return { error: "Medio de pago inválido" };
+    }
+    const prev = await calculateSettlementPreview(data.dentist_id, data.monthStr);
+    if (prev.error || !prev.data) return { error: prev.error || "Error al calcular" };
+    const p = prev.data;
+    if (!p.payouts_ready) return { error: "Falta activar los pagos por partes en la base de datos" };
+
+    const lines = new Map<string, { share: number; appointment_id: string; paid_on: string | null }>();
+    for (const ap of p.appointments)
+      for (const l of ap.payments) lines.set(l.id, { share: l.share, appointment_id: ap.id, paid_on: l.paid_on });
+
+    const chosen = data.income_ids.map((id) => ({ id, line: lines.get(id) }));
+    if (chosen.some((c) => !c.line)) return { error: "Hay un tratamiento que no es de esta doctora o de este mes" };
+    if (chosen.some((c) => c.line!.paid_on)) return { error: "Hay un tratamiento que ya estaba pagado. Recarga la página." };
+    const amount = chosen.reduce((t, c) => t + c.line!.share, 0);
+    if (amount <= 0) return { error: "Lo marcado no tiene monto para la doctora" };
+
+    const { supabase, clinic_id, user_id } = await getClinicId();
+    const today = todaySantiago();
+
+    const { data: mov, error: movErr } = await supabase
+      .from("cash_movements")
+      .insert({
+        clinic_id,
+        created_by: user_id,
+        date: today,
+        type: "expense",
+        amount,
+        payment_method: data.payment_method,
+        description: `Pago honorarios — ${p.dentist_name} (${data.monthStr})`,
+      })
+      .select("id")
+      .single();
+    if (movErr) return { error: movErr.message };
+
+    const { data: payout, error: payErr } = await supabase
+      .from("dentist_payouts")
+      .insert({
+        clinic_id,
+        created_by: user_id,
+        dentist_id: data.dentist_id,
+        date: today,
+        amount,
+        payment_method: data.payment_method,
+        cash_movement_id: mov.id,
+      })
+      .select("id")
+      .single();
+    if (payErr) {
+      await supabase.from("cash_movements").update({ voided_at: new Date().toISOString() }).eq("id", mov.id);
+      return { error: payErr.message };
+    }
+
+    const { error: itemsErr } = await supabase.from("dentist_payout_items").insert(
+      chosen.map((c) => ({
+        clinic_id,
+        payout_id: payout.id,
+        income_movement_id: c.id,
+        appointment_id: c.line!.appointment_id,
+        amount: c.line!.share,
+      }))
+    );
+    if (itemsErr) {
+      // Deshacer: alguien ya lo había pagado (o falló la red)
+      await supabase.from("dentist_payouts").update({ voided_at: new Date().toISOString() }).eq("id", payout.id);
+      await supabase.from("cash_movements").update({ voided_at: new Date().toISOString() }).eq("id", mov.id);
+      return {
+        error: itemsErr.message.includes("duplicate")
+          ? "Algún tratamiento ya estaba pagado. Recarga la página."
+          : itemsErr.message,
+      };
+    }
+
+    revalidatePath("/liquidaciones");
+    revalidatePath("/caja");
+    revalidatePath("/dashboard");
+    return { error: null, amount };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Anula un pago a doctor: se borra el egreso y lo que cubría vuelve a quedar pendiente. */
+export async function voidPayout(id: string): Promise<{ error: string | null }> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data: p, error } = await supabase
+      .from("dentist_payouts")
+      .select("id, cash_movement_id")
+      .eq("id", id)
+      .single();
+    if (error || !p) return { error: "Pago no encontrado" };
+    const now = new Date().toISOString();
+    const { error: e1 } = await supabase.from("dentist_payouts").update({ voided_at: now }).eq("id", id);
+    if (e1) return { error: e1.message };
+    await supabase.from("dentist_payout_items").delete().eq("payout_id", id);
+    if (p.cash_movement_id) {
+      await supabase.from("cash_movements").update({ voided_at: now }).eq("id", p.cash_movement_id);
+    }
+    revalidatePath("/liquidaciones");
+    revalidatePath("/caja");
+    revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {
     return { error: (e as Error).message };

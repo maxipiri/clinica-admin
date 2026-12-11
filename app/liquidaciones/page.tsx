@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Receipt } from "lucide-react";
-import { getSettlements } from "@/app/actions/liquidaciones";
+import { getSettlements, getPayouts } from "@/app/actions/liquidaciones";
 import { getDentists } from "@/app/actions/dentistas";
-import type { Settlement } from "@/app/actions/liquidaciones";
+import type { Settlement, Payout } from "@/app/actions/liquidaciones";
 import type { Dentist } from "@/app/actions/dentistas";
 import { LiquidacionesClient } from "./LiquidacionesClient";
 
@@ -19,16 +19,19 @@ function currentMonthSantiago() {
 export default async function LiquidacionesPage() {
   let settlements: Settlement[] = [];
   let dentists: Dentist[] = [];
+  let payouts: Payout[] = [];
   const currentMonth = currentMonthSantiago();
 
   try {
     const results = await Promise.allSettled([
       getSettlements(),
       getDentists(true),
+      getPayouts(),
     ]);
 
     if (results[0].status === "fulfilled") settlements = results[0].value ?? [];
     if (results[1].status === "fulfilled") dentists = results[1].value ?? [];
+    if (results[2].status === "fulfilled") payouts = results[2].value ?? [];
   } catch (err) {
     console.error("Error loading /liquidaciones:", err);
   }
@@ -41,12 +44,13 @@ export default async function LiquidacionesPage() {
           Liquidación de Dentistas
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Cálculo mensual de honorarios por comisiones brutas o netas y pago automático registrado en caja.
+          Calcula lo que le toca a cada doctor, marca lo que le pagas y queda registrado para no pagarlo dos veces.
         </p>
       </div>
 
       <LiquidacionesClient
         settlements={settlements}
+        payouts={payouts}
         dentists={dentists}
         currentMonth={currentMonth}
       />
