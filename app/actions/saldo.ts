@@ -1,0 +1,275 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getClinicId } from "@/lib/supabase/clinic";
+import { cardFeesByDay, isCardPayment } from "@/lib/card-fee";
+
+/**
+ * Saldo en cuenta: parte del saldo real del banco que anota el usuario y desde
+ * ese momento suma/resta lo que pasa por la cuenta (débito, crédito,
+ * transferencia). El efectivo se lleva aparte hasta que se deposita.
+ */
+
+export type BankEntry = {
+  id: string;
+  kind: "balance" | "cash" | "deposit" | "withdraw";
+  date: string;
+  amount: number;
+  expected: number | null;
+  note: string | null;
+  created_at: string;
+};
+
+export type BankLine = {
+  id: string;
+  when: string; // created_at
+  date: string;
+  label: string;
+  amount: number; // con signo
+  where: "bank" | "cash";
+  method: string;
+  entryId?: string; // depósitos / retiros: se pueden borrar
+};
+
+export type BankStatus = {
+  ready: boolean; // false si falta la tabla en Supabase
+  base: BankEntry | null; // último saldo real anotado
+  cashBase: BankEntry | null; // último efectivo contado (opcional)
+  expected: number; // lo que debería haber en la cuenta ahora
+  cash: number; // efectivo por depositar
+  card_in: number;
+  card_fees: number;
+  transfer_in: number;
+  bank_out: number;
+  deposits: number;
+  withdrawals: number;
+  cash_in: number;
+  cash_out: number;
+  lines: BankLine[];
+  checks: BankEntry[]; // últimos saldos anotados (para ver diferencias)
+};
+
+const EMPTY: Omit<BankStatus, "ready"> = {
+  base: null,
+  cashBase: null,
+  expected: 0,
+  cash: 0,
+  card_in: 0,
+  card_fees: 0,
+  transfer_in: 0,
+  bank_out: 0,
+  deposits: 0,
+  withdrawals: 0,
+  cash_in: 0,
+  cash_out: 0,
+  lines: [],
+  checks: [],
+};
+
+const METHOD_LABEL: Record<string, string> = {
+  cash: "Efectivo",
+  debit: "Débito",
+  credit: "Crédito",
+  transfer: "Transferencia",
+  other: "Otro",
+};
+
+export async function getBankStatus(): Promise<BankStatus> {
+  try {
+    const { supabase } = await getClinicId();
+
+    const { data: entriesData, error: entErr } = await supabase
+      .from("bank_ledger")
+      .select("id, kind, date, amount, expected, note, created_at")
+      .is("voided_at", null)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (entErr) return { ready: false, ...EMPTY };
+
+    const entries = (entriesData ?? []) as BankEntry[];
+    const balances = entries.filter((e) => e.kind === "balance");
+    const base = balances[0] ?? null;
+    if (!base) return { ready: true, ...EMPTY };
+    const cashBase = entries.find((e) => e.kind === "cash") ?? null;
+
+    // El efectivo parte desde su propio conteo (si existe) o desde el saldo del banco
+    const cashStartAt = cashBase?.created_at ?? base.created_at;
+    const since = Date.parse(cashStartAt) < Date.parse(base.created_at) ? cashStartAt : base.created_at;
+
+    const { data: movData } = await supabase
+      .from("cash_movements")
+      .select("id, date, type, amount, payment_method, description, created_at")
+      .is("voided_at", null)
+      .gt("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    const movs = (movData ?? []) as {
+      id: string;
+      date: string;
+      type: "income" | "expense";
+      amount: number;
+      payment_method: string;
+      description: string;
+      created_at: string;
+    }[];
+
+    const ms = (t: string) => Date.parse(t);
+    const afterBank = (t: string) => ms(t) > ms(base.created_at);
+    const afterCash = (t: string) => ms(t) > ms(cashStartAt);
+
+    let card_in = 0,
+      transfer_in = 0,
+      bank_out = 0,
+      cash_in = 0,
+      cash_out = 0,
+      deposits = 0,
+      withdrawals = 0,
+      depositsCash = 0,
+      withdrawalsCash = 0;
+    const cardPays: { date: string; amount: number; payment_method: string }[] = [];
+    const lines: BankLine[] = [];
+
+    for (const m of movs) {
+      const isCash = m.payment_method === "cash";
+      const counts = isCash ? afterCash(m.created_at) : afterBank(m.created_at);
+      if (!counts) continue;
+      const sign = m.type === "income" ? 1 : -1;
+      if (isCash) {
+        if (m.type === "income") cash_in += m.amount;
+        else cash_out += m.amount;
+      } else if (m.type === "income") {
+        if (isCardPayment(m.payment_method)) {
+          card_in += m.amount;
+          cardPays.push(m);
+        } else transfer_in += m.amount;
+      } else bank_out += m.amount;
+      lines.push({
+        id: m.id,
+        when: m.created_at,
+        date: m.date,
+        label: m.description,
+        amount: sign * m.amount,
+        where: isCash ? "cash" : "bank",
+        method: METHOD_LABEL[m.payment_method] ?? m.payment_method,
+      });
+    }
+
+    for (const e of entries) {
+      if (e.kind !== "deposit" && e.kind !== "withdraw") continue;
+      const inBank = afterBank(e.created_at);
+      const inCash = afterCash(e.created_at);
+      if (e.kind === "deposit") {
+        if (inBank) deposits += e.amount;
+        if (inCash) depositsCash += e.amount;
+      } else {
+        if (inBank) withdrawals += e.amount;
+        if (inCash) withdrawalsCash += e.amount;
+      }
+      if (inBank || inCash) {
+        lines.push({
+          id: e.id,
+          entryId: e.id,
+          when: e.created_at,
+          date: e.date,
+          label: e.kind === "deposit" ? "Depósito de efectivo en la cuenta" : "Retiro de la cuenta a efectivo",
+          amount: e.kind === "deposit" ? e.amount : -e.amount,
+          where: "bank",
+          method: e.kind === "deposit" ? "Depósito" : "Retiro",
+        });
+      }
+    }
+
+    const card_fees = cardFeesByDay(cardPays);
+    const expected = base.amount + card_in - card_fees + transfer_in - bank_out + deposits - withdrawals;
+    const cash = (cashBase?.amount ?? 0) + cash_in - cash_out - depositsCash + withdrawalsCash;
+
+    lines.sort((a, b) => ms(b.when) - ms(a.when));
+
+    return {
+      ready: true,
+      base,
+      cashBase,
+      expected,
+      cash,
+      card_in,
+      card_fees,
+      transfer_in,
+      bank_out,
+      deposits,
+      withdrawals,
+      cash_in,
+      cash_out,
+      lines: lines.slice(0, 40),
+      checks: balances.slice(0, 5),
+    };
+  } catch {
+    return { ready: false, ...EMPTY };
+  }
+}
+
+const entrySchema = z.object({
+  kind: z.enum(["balance", "cash", "deposit", "withdraw"]),
+  amount: z.coerce.number().int().min(0, "El monto no puede ser negativo"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
+  note: z.string().max(200).optional(),
+});
+
+/** Anota el saldo real del banco, el efectivo contado, un depósito o un retiro. */
+export async function addBankEntry(data: {
+  kind: "balance" | "cash" | "deposit" | "withdraw";
+  amount: number;
+  date: string;
+  note?: string;
+}): Promise<{ error: string | null; expected?: number | null }> {
+  try {
+    const parsed = entrySchema.safeParse(data);
+    if (!parsed.success) return { error: parsed.error.errors[0].message };
+    if ((parsed.data.kind === "deposit" || parsed.data.kind === "withdraw") && parsed.data.amount <= 0) {
+      return { error: "Escribe un monto mayor a 0" };
+    }
+    const { supabase, clinic_id, user_id } = await getClinicId();
+
+    // Al anotar un saldo real, se guarda lo que la app esperaba para mostrar la diferencia
+    let expected: number | null = null;
+    if (parsed.data.kind === "balance" || parsed.data.kind === "cash") {
+      const st = await getBankStatus();
+      if (parsed.data.kind === "balance" && st.base) expected = st.expected;
+      if (parsed.data.kind === "cash" && (st.base || st.cashBase)) expected = st.cash;
+    }
+
+    const { error } = await supabase.from("bank_ledger").insert({
+      clinic_id,
+      created_by: user_id,
+      kind: parsed.data.kind,
+      amount: parsed.data.amount,
+      date: parsed.data.date,
+      note: parsed.data.note || null,
+      expected,
+    });
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null, expected };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Borra (anula) un depósito o retiro anotado por error. */
+export async function voidBankEntry(id: string): Promise<{ error: string | null }> {
+  try {
+    const { supabase } = await getClinicId();
+    const { error } = await supabase
+      .from("bank_ledger")
+      .update({ voided_at: new Date().toISOString() })
+      .eq("id", id)
+      .in("kind", ["deposit", "withdraw"]);
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
