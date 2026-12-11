@@ -14,7 +14,7 @@ import {
   UserRound,
   FileSpreadsheet,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatCLP } from "@/lib/utils";
 import {
   getMonthSummary,
   getRecurringExpenses,
@@ -31,7 +31,7 @@ import { getBankStatus } from "@/app/actions/saldo";
 import { SaldoCuenta } from "./SaldoCuenta";
 import { PanelPlegable } from "@/components/Plegable";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
-import { MontosProvider, Monto, OjoMonto, OjoTodos } from "@/components/MontosPrivados";
+import { MontosProvider, Monto, OjoMonto, OjoTodos, SiVisible } from "@/components/MontosPrivados";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -98,8 +98,27 @@ export default async function DashboardPage({
   const lines = [
     { label: "Pagaron los pacientes este mes", value: summary.paid, show: true },
     { label: "Otros ingresos", value: summary.other_income, show: summary.other_income !== 0 },
-    { label: `Comisión de la máquina (${CARD_FEE_LABEL} de lo vendido con tarjeta cada día)`, value: -summary.card_fees || 0, show: true },
-    { label: "Doctoras (su parte de lo que se pagó)", value: -summary.dentists || 0, show: true },
+    {
+      label: `Comisión de la máquina (${CARD_FEE_LABEL} del total del día con tarjeta)`,
+      value: -summary.card_fees || 0,
+      show: true,
+      note: summary.card_fee_days
+        .map((d) => `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}: ${formatCLP(d.total)} → ${formatCLP(d.fee)}`)
+        .join(" · "),
+    },
+    {
+      label: "Doctoras (lo que les toca de lo que pagaron los pacientes)",
+      value: -summary.dentists || 0,
+      show: true,
+      note:
+        summary.dentists === 0
+          ? ""
+          : summary.dentists_paid === 0
+          ? "Aún no se les paga: es lo que se les debe. Esa plata sigue en la cuenta hasta que les pagues."
+          : summary.dentists_paid >= summary.dentists
+          ? `Ya pagado completo (${formatCLP(summary.dentists_paid)}).`
+          : `Ya pagado ${formatCLP(summary.dentists_paid)} · falta pagarles ${formatCLP(summary.dentists - summary.dentists_paid)}.`,
+    },
     { label: "Laboratorio (prótesis terminadas y lo facturado este mes)", value: -summary.lab || 0, show: true },
     { label: "Insumos", value: -summary.supplies || 0, show: summary.supplies !== 0 },
     { label: "Gastos (fijos y otros)", value: -summary.expenses || 0, show: true },
@@ -207,11 +226,18 @@ export default async function DashboardPage({
             </h2>
             <div className="px-4 py-3 space-y-1.5 text-sm">
               {lines.map((l) => (
-                <div key={l.label} className="flex justify-between">
-                  <span className="text-muted-foreground">{l.label}</span>
-                  <span className={cn("font-mono", l.value < 0 ? "text-rose-600" : "text-foreground font-semibold")}>
-                    <Monto k="detalle" value={l.value} negative={l.value < 0} />
-                  </span>
+                <div key={l.label}>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">{l.label}</span>
+                    <span className={cn("font-mono", l.value < 0 ? "text-rose-600" : "text-foreground font-semibold")}>
+                      <Monto k="detalle" value={l.value} negative={l.value < 0} />
+                    </span>
+                  </div>
+                  {"note" in l && l.note && (
+                    <SiVisible k="detalle">
+                      <p className="text-[11px] text-muted-foreground/80 -mt-0.5">{l.note}</p>
+                    </SiVisible>
+                  )}
                 </div>
               ))}
               <div className="flex justify-between border-t border-border pt-2 mt-2 text-base font-bold">

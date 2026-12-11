@@ -118,3 +118,10 @@ export function OjoTodos({ className }: { className?: string }) {
     </button>
   );
 }
+
+/** Texto que muestra montos: se esconde cuando el bloque está oculto con el ojo. */
+export function SiVisible({ k, children }: { k: string; children: ReactNode }) {
+  const { isHidden } = useMontos();
+  if (isHidden(k)) return null;
+  return <>{children}</>;
+}
