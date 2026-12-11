@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldCheck, Receipt, Users, UserRound, Tags } from "lucide-react";
+import { ShieldCheck, Receipt, Users, UserRound, Tags, BarChart3 } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Admin",
 };
 
 const items = [
+  { href: "/graficos", label: "Gráficos", desc: "Entradas y salidas mes a mes", icon: BarChart3 },
   { href: "/liquidaciones", label: "Liquidaciones", desc: "Pagar a las doctoras y ver lo pagado", icon: Receipt },
   { href: "/pacientes", label: "Pacientes", desc: "Datos y celulares de los pacientes", icon: Users },
   { href: "/dentistas", label: "Dentistas", desc: "Doctoras y sus porcentajes", icon: UserRound },
