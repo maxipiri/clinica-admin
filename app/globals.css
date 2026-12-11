@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 @theme {
-  /* Color primario — azul teal clínico */
-  --color-primary: hsl(196 80% 38%);
+  /* Color primario — celeste del logo Dentify (un poco más oscuro para que el texto blanco se lea) */
+  --color-primary: hsl(197 85% 38%);
   --color-primary-foreground: hsl(0 0% 98%);
 
-  /* Sidebar */
-  --color-sidebar: hsl(210 20% 98%);
+  /* Sidebar — azul marino del logo */
+  --color-sidebar: #12305a;
 
   /* Radio de borde */
   --radius: 0.5rem;
@@ -36,27 +36,28 @@
 
 /* Variables CSS para shadcn/ui (modo claro) */
 :root {
-  --background: 0 0% 100%;
+  /* Fondo gris azulado suave: las tarjetas blancas resaltan */
+  --background: 210 33% 96.5%;
   --foreground: 222.2 84% 4.9%;
   --card: 0 0% 100%;
   --card-foreground: 222.2 84% 4.9%;
   --popover: 0 0% 100%;
   --popover-foreground: 222.2 84% 4.9%;
-  --primary: 196 80% 38%;
+  --primary: 197 85% 38%;
   --primary-foreground: 0 0% 98%;
   --secondary: 210 40% 96%;
   --secondary-foreground: 222.2 47.4% 11.2%;
   --muted: 210 40% 96.1%;
   --muted-foreground: 215.4 16.3% 46.9%;
-  --accent: 210 40% 96.1%;
-  --accent-foreground: 222.2 47.4% 11.2%;
+  --accent: 205 60% 94%;
+  --accent-foreground: 215 67% 21%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 210 40% 98%;
   --border: 214.3 31.8% 91.4%;
   --input: 214.3 31.8% 91.4%;
-  --ring: 196 80% 38%;
+  --ring: 197 85% 38%;
   --radius: 0.5rem;
-  --sidebar: 210 20% 98%;
+  --sidebar: 215 67% 21%;
 }
 
 .dark {
