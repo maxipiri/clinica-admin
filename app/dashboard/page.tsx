@@ -27,7 +27,10 @@ import { GastosClient } from "./GastosClient";
 import { SugerenciaSueldo } from "./SugerenciaSueldo";
 import { ProtesisEnCurso, type ProtesisItem } from "./ProtesisEnCurso";
 import { getAppointments } from "@/app/actions/atenciones";
-import { getBankStatus } from "@/app/actions/saldo";
+import { getBankStatus, getPaidIncomeIds } from "@/app/actions/saldo";
+import { VistaSimple, type VistaSimpleData } from "./VistaSimple";
+import { DetalleCompleto } from "@/components/DetalleCompleto";
+import { isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 import { SaldoCuenta } from "./SaldoCuenta";
 import { PanelPlegable } from "@/components/Plegable";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
@@ -69,13 +72,14 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring, variables, expenseCats, allAppts, bank] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
     getExpenseCategories(),
     getAppointments(),
     getBankStatus(),
+    getPaidIncomeIds(),
   ]);
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
@@ -93,6 +97,45 @@ export default async function DashboardPage({
     }))
     .sort((x, y) => x.date.localeCompare(y.date));
   const name = monthName(month);
+
+  // ── Vista simple: plata que hay, la que no es tuya y la disponible ──
+  const todayCL = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+  // Se cuenta lo que se les debe a los doctores desde el mes en que se empezó a anotar el saldo del banco
+  const firstCheck = bank.checks.length ? bank.checks[bank.checks.length - 1] : bank.base;
+  const trackingFrom = (firstCheck?.date ?? todayCL).slice(0, 7) + "-01";
+  const paidSet = new Set(paidIncomeIds);
+  const owedMap = new Map<string, number>();
+  let pendingOwed = 0;
+  for (const a of allAppts) {
+    if (a.voided_at) continue;
+    for (const p of a.payments) {
+      if (p.date < trackingFrom || paidSet.has(p.id) || p.dentist_share <= 0) continue;
+      const arrives = isCardPayment(p.payment_method) ? cardArrivalDate(p.date) : p.date;
+      if (arrives > todayCL) {
+        pendingOwed += p.dentist_share;
+        continue;
+      }
+      const who = a.dentist_name ?? "Doctor";
+      owedMap.set(who, (owedMap.get(who) ?? 0) + p.dentist_share);
+    }
+  }
+  const guardarProtesis = protesis.reduce(
+    (t, i) => t + Math.max(0, Math.min(i.paid, i.lab + i.dentistPay - (i.amount - i.paid))),
+    0
+  );
+  const simple: VistaSimpleData = {
+    ready: !!bank.base,
+    bank: bank.expected,
+    cash: bank.cash,
+    owedDentists: [...owedMap.entries()]
+      .filter(([, v]) => v > 0)
+      .sort((x, y) => y[1] - x[1])
+      .map(([name, amount]) => ({ name, amount })),
+    reserveProtesis: guardarProtesis,
+    pendingCardNet: bank.card_pending.reduce((t, p) => t + p.gross - p.fee, 0),
+    pendingCardArrives: bank.card_pending[0]?.arrives ?? null,
+    pendingOwed,
+  };
 
   // Vista simple: la plata que ENTRÓ este mes y lo que salió (por fecha de pago)
   const lines = [
@@ -136,11 +179,22 @@ export default async function DashboardPage({
     "maxi",
     "protesis",
     "saldo",
+    "simple",
   ];
 
   return (
     <MontosProvider storageKey="clinica-admin:resultado-ocultos" keys={montoKeys}>
     <div className="space-y-5">
+      {simple.ready ? (
+        <VistaSimple data={simple} />
+      ) : (
+        <p className="p-4 rounded-xl border border-sky-200 bg-sky-50 text-sm text-sky-900">
+          Anota el saldo de tu cuenta del banco en el panel de abajo para ver cuánta plata tienes disponible.
+        </p>
+      )}
+      <SaldoCuenta status={bank} />
+
+      <DetalleCompleto>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
@@ -301,7 +355,6 @@ export default async function DashboardPage({
         </div>
 
         <div className="space-y-4">
-          <SaldoCuenta status={bank} />
           <SugerenciaSueldo production={summary.paid} profit={summary.clinic_keeps} />
           <ProtesisEnCurso items={protesis} />
           <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
@@ -320,6 +373,7 @@ export default async function DashboardPage({
           </div>
         </div>
       </div>
+      </DetalleCompleto>
     </div>
     </MontosProvider>
   );
