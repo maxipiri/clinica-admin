@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { HandCoins, MessageCircle, PhoneOff } from "lucide-react";
+import { HandCoins } from "lucide-react";
 import { getAppointments } from "@/app/actions/atenciones";
 import { formatCLP, cn } from "@/lib/utils";
-import { whatsappLink } from "@/lib/whatsapp";
+import { RecordatorioWhatsApp } from "./RecordatorioWhatsApp";
 
 export const metadata: Metadata = {
   title: "Cobranza",
@@ -67,7 +67,7 @@ export default async function CobranzaPage() {
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
           Pacientes con saldo pendiente, ordenados por más días sin abonar. El botón de WhatsApp abre un recordatorio
-          listo para enviar.
+          listo para enviar, siempre de usted (elija Don o Sra.).
         </p>
       </div>
 
@@ -89,13 +89,6 @@ export default async function CobranzaPage() {
       ) : (
         <div className="bg-card border border-border rounded-xl divide-y divide-border">
           {rows.map((r) => {
-            const first = r.name.split(" ")[0];
-            const wa = whatsappLink(
-              r.phone,
-              `Hola ${first}, te saludamos de Clínica Plaza Dent 🦷. Te recordamos que tienes un saldo pendiente de ${formatCLP(
-                r.balance
-              )} (${r.items.map((i) => i.description).join(", ")}). Puedes abonar en tu próxima visita o por transferencia. ¡Muchas gracias!`
-            );
             return (
               <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
@@ -115,24 +108,13 @@ export default async function CobranzaPage() {
                 </div>
                 <div className="flex items-center justify-between sm:justify-end gap-3">
                   <span className="text-lg font-bold text-rose-600 font-mono">{formatCLP(r.balance)}</span>
-                  {wa ? (
-                    <a
-                      href={wa}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
-                    >
-                      <MessageCircle className="w-4 h-4" /> WhatsApp
-                    </a>
-                  ) : (
-                    <Link
-                      href={`/pacientes`}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border text-xs text-muted-foreground hover:bg-accent"
-                      title="Agrega el celular del paciente para enviarle WhatsApp"
-                    >
-                      <PhoneOff className="w-4 h-4" /> Sin celular
-                    </Link>
-                  )}
+                  <RecordatorioWhatsApp
+                    patientId={r.id}
+                    name={r.name}
+                    phone={r.phone}
+                    balance={r.balance}
+                    items={r.items.map((i) => i.description)}
+                  />
                 </div>
               </div>
             );

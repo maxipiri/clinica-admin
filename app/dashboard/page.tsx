@@ -29,6 +29,8 @@ import { ProtesisEnCurso, type ProtesisItem } from "./ProtesisEnCurso";
 import { getAppointments } from "@/app/actions/atenciones";
 import { getBankStatus, getPaidIncomeIds } from "@/app/actions/saldo";
 import { VistaSimple, type VistaSimpleData } from "./VistaSimple";
+import { CierreMes } from "./CierreMes";
+import { getLabBillingSummary } from "@/app/actions/laboratorio";
 import { DetalleCompleto } from "@/components/DetalleCompleto";
 import { isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 import { SaldoCuenta } from "./SaldoCuenta";
@@ -72,7 +74,7 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labBills] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
@@ -80,6 +82,7 @@ export default async function DashboardPage({
     getAppointments(),
     getBankStatus(),
     getPaidIncomeIds(),
+    getLabBillingSummary(),
   ]);
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
@@ -123,6 +126,19 @@ export default async function DashboardPage({
     (t, i) => t + Math.max(0, Math.min(i.paid, i.lab + i.dentistPay - (i.amount - i.paid))),
     0
   );
+  // Lo que se le debe al laboratorio (Laboratorio → cuentas por pagar). Las órdenes de prótesis
+  // que todavía no terminan de pagarse no se suman aquí: ya van en "Guardar para entregar prótesis".
+  const protesisLabOrders = new Set(
+    allAppts
+      .filter((a) => !a.voided_at && a.category === "prosthesis" && a.paid_amount < a.amount && a.lab_order_id)
+      .map((a) => a.lab_order_id as string)
+  );
+  const labMap = new Map<string, number>();
+  for (const b of labBills)
+    for (const o of b.orders) {
+      if (protesisLabOrders.has(o.id)) continue;
+      labMap.set(b.lab_name, (labMap.get(b.lab_name) ?? 0) + o.lab_cost);
+    }
   const simple: VistaSimpleData = {
     ready: !!bank.base,
     bank: bank.expected,
@@ -132,6 +148,7 @@ export default async function DashboardPage({
       .sort((x, y) => y[1] - x[1])
       .map(([name, amount]) => ({ name, amount })),
     reserveProtesis: guardarProtesis,
+    owedLabs: [...labMap.entries()].filter(([, v]) => v > 0).map(([name, amount]) => ({ name, amount })),
     pendingCardNet: bank.card_pending.reduce((t, p) => t + p.gross - p.fee, 0),
     pendingCardArrives: bank.card_pending[0]?.arrives ?? null,
     pendingOwed,
@@ -185,6 +202,11 @@ export default async function DashboardPage({
   return (
     <MontosProvider storageKey="clinica-admin:resultado-ocultos" keys={montoKeys}>
     <div className="space-y-5">
+      <CierreMes
+        day={Number(todayCL.slice(8, 10))}
+        prevMonth={shiftMonth(todayCL.slice(0, 7), -1)}
+        prevName={monthName(shiftMonth(todayCL.slice(0, 7), -1)).toLowerCase()}
+      />
       {simple.ready ? (
         <VistaSimple data={simple} />
       ) : (

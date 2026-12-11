@@ -10,6 +10,7 @@ export type VistaSimpleData = {
   cash: number; // efectivo por depositar
   owedDentists: { name: string; amount: number }[]; // se les debe (de plata que ya llegó)
   reserveProtesis: number; // guardar para entregar prótesis
+  owedLabs: { name: string; amount: number }[]; // se le debe al laboratorio (cuentas por pagar)
   pendingCardNet: number; // lo que llega de la máquina (ya sin comisión)
   pendingCardArrives: string | null;
   pendingOwed: number; // de eso, lo que será de las doctoras
@@ -21,7 +22,8 @@ const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 export function VistaSimple({ data }: { data: VistaSimpleData }) {
   const owed = data.owedDentists.reduce((t, d) => t + d.amount, 0);
   const plata = data.bank + data.cash;
-  const noEsTuya = owed + data.reserveProtesis;
+  const owedLab = data.owedLabs.reduce((t, l) => t + l.amount, 0);
+  const noEsTuya = owed + data.reserveProtesis + owedLab;
   const disponible = plata - noEsTuya;
 
   return (
@@ -63,6 +65,11 @@ export function VistaSimple({ data }: { data: VistaSimpleData }) {
             {data.owedDentists.map((d) => (
               <p key={d.name}>
                 Se le debe a {d.name}: <Monto k="simple" value={d.amount} />
+              </p>
+            ))}
+            {data.owedLabs.map((l) => (
+              <p key={l.name}>
+                Se le debe al laboratorio {l.name}: <Monto k="simple" value={l.amount} />
               </p>
             ))}
             {data.reserveProtesis > 0 && (
