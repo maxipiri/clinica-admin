@@ -15,12 +15,14 @@ import {
   Tags,
   ShieldCheck,
   ChevronDown,
+  BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // Lo del día a día
 const navItems = [
   { href: "/dashboard", label: "Inicio", icon: LayoutDashboard },
+  { href: "/graficos", label: "Gráficos", icon: BarChart3 },
   { href: "/atenciones", label: "Atenciones", icon: ClipboardList },
   { href: "/caja", label: "Caja", icon: Wallet },
   { href: "/laboratorio", label: "Laboratorio", icon: FlaskConical },
@@ -45,21 +47,21 @@ export function Sidebar() {
   }, [inAdmin]);
 
   return (
-    <aside className="hidden md:flex flex-col w-60 min-h-screen bg-sidebar border-r border-border shrink-0">
+    <aside className="hidden md:flex flex-col w-60 min-h-screen bg-sidebar text-white shrink-0">
       {/* Logo Dentify Admin: lleva al Resultado del mes */}
       <Link
         href="/dashboard"
-        className="flex items-center gap-2.5 px-4 py-4 border-b border-border hover:bg-accent/40 transition-colors"
+        className="flex items-center gap-2.5 px-4 py-4 border-b border-white/10 hover:bg-white/5 transition-colors"
         title="Ir al Resultado del mes"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/icon.png" alt="Dentify Admin" width={40} height={40} className="w-10 h-10 shrink-0" />
+        <img src="/icon.png" alt="Dentify Admin" width={40} height={40} className="w-10 h-10 shrink-0 rounded-xl" />
         <span className="leading-tight">
           <span className="block text-[17px] font-extrabold tracking-tight">
-            <span style={{ color: "#12305a" }}>Dentify</span>
-            <span style={{ color: "#0e9bd4" }}>Admin</span>
+            <span className="text-white">Dentify</span>
+            <span style={{ color: "#4cc3f0" }}>Admin</span>
           </span>
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-white/55">
             Gestión clínica
           </span>
         </span>
@@ -76,8 +78,8 @@ export function Sidebar() {
               className={cn(
                 "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
                 active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  ? "bg-[#0e9bd4] text-white shadow-sm"
+                  : "text-white/70 hover:bg-white/10 hover:text-white"
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -87,15 +89,15 @@ export function Sidebar() {
         })}
 
         {/* Admin */}
-        <div className="pt-2 mt-2 border-t border-border">
+        <div className="pt-2 mt-2 border-t border-white/10">
           <button
             type="button"
             onClick={() => setAdminOpen((v) => !v)}
             className={cn(
               "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
               inAdmin && !adminOpen
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                ? "bg-[#0e9bd4] text-white shadow-sm"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
             )}
             aria-expanded={adminOpen}
           >
@@ -104,7 +106,7 @@ export function Sidebar() {
             <ChevronDown className={cn("w-4 h-4 transition-transform", adminOpen && "rotate-180")} />
           </button>
           {adminOpen && (
-            <div className="mt-1 ml-3 pl-3 border-l border-border space-y-1">
+            <div className="mt-1 ml-3 pl-3 border-l border-white/15 space-y-1">
               {adminItems.map(({ href, label, icon: Icon }) => (
                 <Link
                   key={href}
@@ -112,8 +114,8 @@ export function Sidebar() {
                   className={cn(
                     "flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
                     isActive(href)
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      ? "bg-[#0e9bd4] text-white shadow-sm"
+                      : "text-white/70 hover:bg-white/10 hover:text-white"
                   )}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -126,8 +128,8 @@ export function Sidebar() {
       </nav>
 
       {/* Footer */}
-      <div className="px-5 py-4 border-t border-border">
-        <p className="text-xs text-muted-foreground">v0.1.0</p>
+      <div className="px-5 py-4 border-t border-white/10">
+        <p className="text-xs text-white/40">Dentify Admin · v0.2</p>
       </div>
     </aside>
   );
