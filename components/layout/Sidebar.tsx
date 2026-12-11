@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   UserRound,
@@ -12,23 +13,36 @@ import {
   Receipt,
   HandCoins,
   Tags,
+  ShieldCheck,
+  ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+// Lo del día a día
 const navItems = [
-  { href: "/dashboard", label: "Resultado del mes", icon: LayoutDashboard },
-  { href: "/dentistas", label: "Dentistas", icon: UserRound },
-  { href: "/pacientes", label: "Pacientes", icon: Users },
+  { href: "/dashboard", label: "Inicio", icon: LayoutDashboard },
   { href: "/atenciones", label: "Atenciones", icon: ClipboardList },
-  { href: "/prestaciones", label: "Prestaciones", icon: Tags },
-  { href: "/laboratorio", label: "Laboratorio", icon: FlaskConical },
   { href: "/caja", label: "Caja", icon: Wallet },
-  { href: "/liquidaciones", label: "Liquidaciones", icon: Receipt },
+  { href: "/laboratorio", label: "Laboratorio", icon: FlaskConical },
   { href: "/cobranza", label: "Cobranza", icon: HandCoins },
+];
+
+// Pestaña Admin: lo que se usa de vez en cuando
+export const adminItems = [
+  { href: "/liquidaciones", label: "Liquidaciones", icon: Receipt },
+  { href: "/pacientes", label: "Pacientes", icon: Users },
+  { href: "/dentistas", label: "Dentistas", icon: UserRound },
+  { href: "/prestaciones", label: "Prestaciones", icon: Tags },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  const inAdmin = pathname === "/admin" || adminItems.some((i) => isActive(i.href));
+  const [adminOpen, setAdminOpen] = useState(inAdmin);
+  useEffect(() => {
+    if (inAdmin) setAdminOpen(true);
+  }, [inAdmin]);
 
   return (
     <aside className="hidden md:flex flex-col w-60 min-h-screen bg-sidebar border-r border-border shrink-0">
@@ -71,6 +85,44 @@ export function Sidebar() {
             </Link>
           );
         })}
+
+        {/* Admin */}
+        <div className="pt-2 mt-2 border-t border-border">
+          <button
+            type="button"
+            onClick={() => setAdminOpen((v) => !v)}
+            className={cn(
+              "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+              inAdmin && !adminOpen
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            )}
+            aria-expanded={adminOpen}
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span className="flex-1 text-left">Admin</span>
+            <ChevronDown className={cn("w-4 h-4 transition-transform", adminOpen && "rotate-180")} />
+          </button>
+          {adminOpen && (
+            <div className="mt-1 ml-3 pl-3 border-l border-border space-y-1">
+              {adminItems.map(({ href, label, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
+                    isActive(href)
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  )}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {label}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
       </nav>
 
       {/* Footer */}
