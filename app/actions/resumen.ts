@@ -20,6 +20,8 @@ export type MonthSummary = {
   other_income: number; // otros ingresos de caja (no de atenciones)
   card_fees: number; // comisión de la máquina de los pagos del mes
   dentists: number; // parte de las doctoras de los pagos del mes (igual que la liquidación)
+  dentists_paid: number; // de eso, lo que ya se les pagó (Liquidaciones → Pagar marcados)
+  card_fee_days: { date: string; total: number; fee: number }[]; // comisión de la máquina por día
   lab: number; // laboratorio que se factura este mes (Cuentas por pagar)
   supplies: number; // insumos de las atenciones del mes
   expenses: number; // gastos del mes (fijos y otros), sin laboratorio ni liquidaciones
@@ -63,6 +65,8 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     other_income: 0,
     card_fees: 0,
     dentists: 0,
+    dentists_paid: 0,
+    card_fee_days: [],
     lab: 0,
     supplies: 0,
     expenses: 0,
@@ -181,7 +185,32 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     }
 
     // La máquina cobra por día sobre el total vendido con tarjeta ese día
-    card_fees = cardFeesByDay(((movs ?? []) as any[]).filter((m) => m.type === "income"));
+    const incomeMovs = ((movs ?? []) as any[]).filter((m) => m.type === "income");
+    card_fees = cardFeesByDay(incomeMovs);
+    // Detalle por día: la máquina cobra el 2,48% del total del día con tarjeta
+    const byDay = new Map<string, { date: string; amount: number; payment_method: string }[]>();
+    for (const m of incomeMovs)
+      if (m.payment_method === "debit" || m.payment_method === "credit")
+        byDay.set(m.date, [...(byDay.get(m.date) ?? []), m]);
+    const card_fee_days = [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, list]) => ({
+        date,
+        total: list.reduce((t, x) => t + x.amount, 0),
+        fee: cardFeesByDay(list),
+      }));
+
+    // Lo que ya se les pagó a las doctoras de los pagos de este mes
+    let dentists_paid = 0;
+    const payIds = ((pays ?? []) as any[]).map((p) => p.id);
+    if (payIds.length > 0) {
+      const { data: done } = await supabase
+        .from("dentist_payout_items")
+        .select("amount, dentist_payouts!inner(voided_at)")
+        .in("income_movement_id", payIds)
+        .is("dentist_payouts.voided_at", null);
+      dentists_paid = ((done ?? []) as any[]).reduce((t, d) => t + (d.amount ?? 0), 0);
+    }
 
     // Laboratorio del resto (coronas, etc.): el que se factura este mes. Las prótesis ya se sumaron arriba.
     const prosthesisLabOrders = new Set(
@@ -208,6 +237,8 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       paid_from_before: paid - paid_from_month,
       other_income,
       card_fees,
+      card_fee_days,
+      dentists_paid,
       dentists,
       lab,
       supplies,
