@@ -31,3 +31,17 @@ export function cardFeesByDay(payments: { date: string; amount: number; payment_
   for (const dayTotal of perDay.values()) total += Math.round((dayTotal * CARD_FEE_PCT) / 100);
   return total;
 }
+
+/**
+ * Lo pagado con la máquina llega a la cuenta al día hábil siguiente
+ * (viernes → lunes, sábado → lunes). No considera feriados.
+ * Recibe y devuelve fechas "YYYY-MM-DD".
+ */
+export function cardArrivalDate(paymentDate: string): string {
+  const [y, m, d] = paymentDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + 1));
+  const dow = dt.getUTCDay(); // 0 domingo, 6 sábado
+  if (dow === 6) dt.setUTCDate(dt.getUTCDate() + 2);
+  if (dow === 0) dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+}
