@@ -318,3 +318,19 @@ export async function voidBankEntry(id: string): Promise<{ error: string | null 
     return { error: (e as Error).message };
   }
 }
+
+/** Pagos de pacientes cuya parte ya se les pagó a los doctores (Liquidaciones → Pagar marcados). */
+export async function getPaidIncomeIds(): Promise<string[]> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data, error } = await supabase
+      .from("dentist_payout_items")
+      .select("income_movement_id, dentist_payouts!inner(voided_at)")
+      .is("dentist_payouts.voided_at", null)
+      .limit(5000);
+    if (error) return [];
+    return ((data ?? []) as any[]).map((d) => d.income_movement_id);
+  } catch {
+    return [];
+  }
+}
