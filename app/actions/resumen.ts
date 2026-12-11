@@ -78,7 +78,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
 
-    const [appts, { data: movs }, { data: labPays }, { data: settlements }, { data: pays }, { data: labOrders }, { data: open }] =
+    const [appts, { data: movs }, { data: labPays }, { data: settlements }, { data: payouts }, { data: pays }, { data: labOrders }, { data: open }] =
       await Promise.all([
         // Atenciones hechas en el mes (cuántas, valor e insumos)
         getAppointments({ from: start, to: end }),
@@ -92,6 +92,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         // Pagos a laboratorio y liquidaciones ya se cuentan aparte (no sumarlos dos veces)
         supabase.from("lab_payments").select("cash_movement_id").not("cash_movement_id", "is", null),
         supabase.from("dentist_settlements").select("cash_movement_id").not("cash_movement_id", "is", null),
+        supabase.from("dentist_payouts").select("cash_movement_id").not("cash_movement_id", "is", null),
         // Pagos de pacientes que ENTRARON en el mes, con los datos de su atención
         supabase
           .from("cash_movements")
@@ -117,6 +118,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     const excluded = new Set([
       ...(labPays ?? []).map((r: any) => r.cash_movement_id),
       ...(settlements ?? []).map((r: any) => r.cash_movement_id),
+      ...(payouts ?? []).map((r: any) => r.cash_movement_id),
     ]);
 
     let collected = 0;
@@ -371,7 +373,7 @@ export async function getVariableExpenses(month: string): Promise<VariableExpens
     monthSchema.parse(month);
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
-    const [{ data: movs }, { data: labPays }, { data: settlements }] = await Promise.all([
+    const [{ data: movs }, { data: labPays }, { data: settlements }, { data: payouts }] = await Promise.all([
       supabase
         .from("cash_movements")
         .select("id, date, amount, description, payment_method, category_id, cash_categories(name)")
@@ -384,10 +386,12 @@ export async function getVariableExpenses(month: string): Promise<VariableExpens
         .order("created_at", { ascending: false }),
       supabase.from("lab_payments").select("cash_movement_id").not("cash_movement_id", "is", null),
       supabase.from("dentist_settlements").select("cash_movement_id").not("cash_movement_id", "is", null),
+      supabase.from("dentist_payouts").select("cash_movement_id").not("cash_movement_id", "is", null),
     ]);
     const excluded = new Set([
       ...(labPays ?? []).map((r: any) => r.cash_movement_id),
       ...(settlements ?? []).map((r: any) => r.cash_movement_id),
+      ...(payouts ?? []).map((r: any) => r.cash_movement_id),
     ]);
     return ((movs ?? []) as any[])
       .filter((m) => !excluded.has(m.id))
