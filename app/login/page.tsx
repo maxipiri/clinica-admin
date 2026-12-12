@@ -366,7 +366,7 @@ export default function LoginPage() {
           position: relative;
           width: 100%;
           max-width: 420px;
-          background: white;
+          background: hsl(var(--card));
           border-radius: 1.25rem;
           box-shadow:
             0 4px 6px -1px hsl(0 0% 0% / 0.05),
@@ -436,7 +436,7 @@ export default function LoginPage() {
         }
 
         .login-tab--active {
-          background: white;
+          background: hsl(var(--card));
           color: hsl(196 80% 32%);
           font-weight: 600;
           box-shadow: 0 1px 3px hsl(0 0% 0% / 0.1);
@@ -503,7 +503,7 @@ export default function LoginPage() {
         .login-input:focus {
           border-color: hsl(196 80% 38%);
           box-shadow: 0 0 0 3px hsl(196 80% 38% / 0.12);
-          background: white;
+          background: hsl(var(--card));
         }
 
         .login-input--error {
