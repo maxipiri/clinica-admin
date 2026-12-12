@@ -28,7 +28,8 @@ import { SugerenciaSueldo } from "./SugerenciaSueldo";
 import { ProtesisEnCurso, type ProtesisItem } from "./ProtesisEnCurso";
 import { getAppointments } from "@/app/actions/atenciones";
 import { getBankStatus, getPaidIncomeIds, getMyFirstName } from "@/app/actions/saldo";
-import { VistaSimple, type VistaSimpleData } from "./VistaSimple";
+import { VistaSimple, type VistaSimpleData, type MovimientoHoy } from "./VistaSimple";
+import { getMovementsByDate } from "@/app/actions/caja";
 import { CierreMes } from "./CierreMes";
 import { getLabBillingSummary } from "@/app/actions/laboratorio";
 import { DetalleCompleto } from "@/components/DetalleCompleto";
@@ -74,7 +75,8 @@ export default async function DashboardPage({
 }) {
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
-  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labBills, nombre] = await Promise.all([
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labBills, nombre, movsHoy] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
@@ -84,6 +86,7 @@ export default async function DashboardPage({
     getPaidIncomeIds(),
     getLabBillingSummary(),
     getMyFirstName(),
+    getMovementsByDate(todayStr),
   ]);
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
@@ -140,6 +143,25 @@ export default async function DashboardPage({
       if (protesisLabOrders.has(o.id)) continue;
       labMap.set(b.lab_name, (labMap.get(b.lab_name) ?? 0) + o.lab_cost);
     }
+  const MEDIO: Record<string, string> = {
+    cash: "Efectivo",
+    debit: "Débito",
+    credit: "Crédito",
+    transfer: "Transferencia",
+    other: "Otro",
+  };
+  const movimientos: MovimientoHoy[] = movsHoy.map((m) => ({
+    id: m.id,
+    hora: new Date(m.created_at).toLocaleTimeString("es-CL", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "America/Santiago",
+    }),
+    texto: (m.description || "Movimiento").replace(/^Abono inicial — /, "").replace(/^Abono atención — /, "Abono · "),
+    medio: MEDIO[m.payment_method] ?? m.payment_method,
+    monto: m.type === "income" ? m.amount : -m.amount,
+  }));
   const simple: VistaSimpleData = {
     ready: !!bank.base,
     bank: bank.expected,
@@ -209,7 +231,7 @@ export default async function DashboardPage({
         prevName={monthName(shiftMonth(todayCL.slice(0, 7), -1)).toLowerCase()}
       />
       {simple.ready ? (
-        <VistaSimple data={simple} nombre={nombre} hoy={todayCL} />
+        <VistaSimple data={simple} nombre={nombre} hoy={todayCL} movimientos={movimientos} />
       ) : (
         <p className="p-4 rounded-xl border border-sky-200 bg-sky-50 text-sm text-sky-900">
           Anota el saldo de tu cuenta del banco en el panel de abajo para ver cuánta plata tienes disponible.
