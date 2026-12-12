@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Modo oscuro con la clase .dark en <html> (botón luna/sol de la barra superior) */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   /* Color primario — celeste del logo Dentify (un poco más oscuro para que el texto blanco se lea) */
   --color-primary: hsl(197 85% 38%);
@@ -65,26 +68,50 @@
 }
 
 .dark {
-  --background: 222.2 84% 4.9%;
-  --foreground: 210 40% 98%;
-  --card: 222.2 84% 4.9%;
-  --card-foreground: 210 40% 98%;
-  --popover: 222.2 84% 4.9%;
-  --popover-foreground: 210 40% 98%;
-  --primary: 196 80% 48%;
-  --primary-foreground: 222.2 47.4% 11.2%;
-  --secondary: 217.2 32.6% 17.5%;
-  --secondary-foreground: 210 40% 98%;
-  --muted: 217.2 32.6% 17.5%;
-  --muted-foreground: 215 20.2% 65.1%;
-  --accent: 217.2 32.6% 17.5%;
-  --accent-foreground: 210 40% 98%;
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 210 40% 98%;
-  --border: 217.2 32.6% 17.5%;
-  --input: 217.2 32.6% 17.5%;
-  --ring: 196 80% 48%;
-  --sidebar: 222.2 47% 7%;
+  /* Modo oscuro en tonos azul marino del logo */
+  --background: 218 45% 8%;
+  --foreground: 213 35% 93%;
+  --card: 217 40% 12%;
+  --card-foreground: 213 35% 93%;
+  --popover: 217 40% 12%;
+  --popover-foreground: 213 35% 93%;
+  --primary: 197 85% 45%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 217 32% 17%;
+  --secondary-foreground: 213 35% 93%;
+  --muted: 217 32% 17%;
+  --muted-foreground: 215 22% 68%;
+  --accent: 217 35% 19%;
+  --accent-foreground: 213 35% 93%;
+  --destructive: 0 70% 50%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 217 30% 21%;
+  --input: 217 30% 21%;
+  --ring: 197 85% 45%;
+  --sidebar: 218 50% 6%;
+}
+
+/* Colores de marca que cambian con el tema */
+:root {
+  --ink: #12305a;
+  --line: #e3eaf2;
+  --line-soft: #eef2f7;
+  --info-bg: #e3f5fc;
+  --info-line: #c5e9f8;
+  --info-ink: #0b5f85;
+  --seg-doc: #12305a;
+  --topbar: #12305a;
+}
+.dark {
+  color-scheme: dark;
+  --ink: #e6edf6;
+  --line: hsl(217 30% 21%);
+  --line-soft: hsl(217 30% 17%);
+  --info-bg: hsl(200 55% 14%);
+  --info-line: hsl(200 50% 24%);
+  --info-ink: #8fdcf8;
+  --seg-doc: #6f97d6;
+  --topbar: #0b1a31;
 }
 
 /* Estilos base globales */
@@ -115,3 +142,19 @@ h1 {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
+
+/* Modo oscuro: los avisos con fondo de color claro pasan a tonos oscuros y el texto se aclara */
+.dark .bg-white { background-color: hsl(var(--card)); }
+.dark .bg-sky-50 { background-color: hsl(200 55% 13%); }
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/50 { background-color: hsl(160 45% 12%); }
+.dark .bg-amber-50 { background-color: hsl(38 55% 12%); }
+.dark .bg-rose-50 { background-color: hsl(350 45% 13%); }
+.dark .border-sky-200, .dark .border-sky-100 { border-color: hsl(200 45% 24%); }
+.dark .border-amber-200, .dark .border-amber-300 { border-color: hsl(38 45% 26%); }
+.dark .border-emerald-200, .dark .border-emerald-300 { border-color: hsl(160 35% 24%); }
+.dark .border-rose-200 { border-color: hsl(350 40% 26%); }
+.dark .text-sky-900, .dark .text-sky-800, .dark .text-sky-700 { color: #8fdcf8; }
+.dark .text-amber-900, .dark .text-amber-800, .dark .text-amber-700 { color: #f5c96b; }
+.dark .text-emerald-800, .dark .text-emerald-700 { color: #5ee0b0; }
+.dark .text-rose-700 { color: #fb8a8a; }

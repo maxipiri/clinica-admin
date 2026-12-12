@@ -558,7 +558,7 @@ export function CajaClient({
         /* Navegación fecha */
         .caja-date-nav {
           display: flex; align-items: center; gap: 0.75rem;
-          background: white; border-radius: 0.75rem;
+          background: hsl(var(--card)); border-radius: 0.75rem;
           border: 1px solid hsl(var(--border)); padding: 0.75rem 1rem;
         }
         .caja-nav-btn {
@@ -585,7 +585,7 @@ export function CajaClient({
         }
         .caja-summary-card--income { background: hsl(142 76% 36% / 0.08); border-color: hsl(142 76% 36% / 0.2); color: hsl(142 76% 28%); }
         .caja-summary-card--expense { background: hsl(0 84% 60% / 0.08); border-color: hsl(0 84% 60% / 0.2); color: hsl(0 72% 42%); }
-        .caja-summary-card--balance { border: 1px solid hsl(var(--border)); background: white; color: hsl(var(--foreground)); }
+        .caja-summary-card--balance { border: 1px solid hsl(var(--border)); background: hsl(var(--card)); color: hsl(var(--foreground)); }
         .caja-summary-card--positive .caja-summary-amount { color: hsl(142 76% 28%); }
         .caja-summary-card--negative .caja-summary-amount { color: hsl(0 72% 42%); }
         .caja-summary-label { font-size: 0.75rem; opacity: 0.75; margin-bottom: 0.125rem; }
@@ -645,7 +645,7 @@ export function CajaClient({
         .caja-list { display: flex; flex-direction: column; gap: 0.5rem; }
         .caja-movement {
           display: flex; align-items: center; justify-content: space-between;
-          background: white; border: 1px solid hsl(var(--border));
+          background: hsl(var(--card)); border: 1px solid hsl(var(--border));
           border-radius: 0.75rem; padding: 0.75rem 1rem;
           transition: box-shadow 0.15s;
         }
@@ -679,7 +679,7 @@ export function CajaClient({
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         .caja-modal {
           width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto;
-          background: white; border-radius: 1rem 1rem 0 0; padding: 1.5rem;
+          background: hsl(var(--card)); border-radius: 1rem 1rem 0 0; padding: 1.5rem;
           animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
         }
         @media (min-width: 640px) {
@@ -695,15 +695,15 @@ export function CajaClient({
         /* Tipo tabs */
         .caja-type-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.375rem; background: hsl(var(--secondary)); border-radius: 0.625rem; padding: 0.25rem; margin-bottom: 1rem; }
         .caja-type-tab { display: flex; align-items: center; justify-content: center; gap: 0.375rem; padding: 0.5rem; border: none; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 500; cursor: pointer; background: transparent; color: hsl(var(--muted-foreground)); transition: all 0.2s; }
-        .caja-type-tab--income { background: white; color: hsl(142 76% 28%); box-shadow: 0 1px 3px hsl(0 0% 0% / 0.1); }
-        .caja-type-tab--expense { background: white; color: hsl(0 72% 42%); box-shadow: 0 1px 3px hsl(0 0% 0% / 0.1); }
+        .caja-type-tab--income { background: hsl(var(--card)); color: hsl(142 76% 28%); box-shadow: 0 1px 3px hsl(0 0% 0% / 0.1); }
+        .caja-type-tab--expense { background: hsl(var(--card)); color: hsl(0 72% 42%); box-shadow: 0 1px 3px hsl(0 0% 0% / 0.1); }
 
         /* Formulario */
         .caja-form { display: flex; flex-direction: column; gap: 0.875rem; }
         .caja-field { display: flex; flex-direction: column; gap: 0.375rem; }
         .caja-label { font-size: 0.875rem; font-weight: 500; color: hsl(222 47% 20%); }
         .caja-input { width: 100%; padding: 0.5rem 0.75rem; border: 1.5px solid hsl(var(--border)); border-radius: 0.5rem; font-size: 0.9375rem; color: hsl(var(--foreground)); background: hsl(var(--secondary) / 0.5); outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box; }
-        .caja-input:focus { border-color: hsl(196 80% 38%); box-shadow: 0 0 0 3px hsl(196 80% 38% / 0.12); background: white; }
+        .caja-input:focus { border-color: hsl(196 80% 38%); box-shadow: 0 0 0 3px hsl(196 80% 38% / 0.12); background: hsl(var(--card)); }
         .caja-form-error { font-size: 0.8125rem; color: hsl(0 72% 42%); background: hsl(0 84% 60% / 0.08); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid hsl(0 84% 60% / 0.2); }
         .caja-form-actions { display: flex; gap: 0.5rem; justify-content: flex-end; padding-top: 0.25rem; }
 

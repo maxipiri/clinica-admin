@@ -34,7 +34,16 @@ export default async function RootLayout({
   const isAuthRoute = pathname.startsWith("/login");
 
   return (
-    <html lang="es">
+    <html lang="es" suppressHydrationWarning>
+      <head>
+        {/* Aplica el tema guardado antes de pintar, para que no parpadee en blanco */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(localStorage.getItem('clinica-admin:tema')==='oscuro')document.documentElement.classList.add('dark')}catch(e){}",
+          }}
+        />
+      </head>
       <body className={`${onest.variable} ${bricolage.variable} font-sans antialiased`}>
         {isAuthRoute ? (
           // Layout limpio para auth

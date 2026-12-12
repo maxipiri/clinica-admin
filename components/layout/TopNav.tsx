@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { TemaToggle } from "./TemaToggle";
 
 const items = [
   { href: "/dashboard", label: "Hoy" },
@@ -21,7 +22,7 @@ export function TopNav() {
   const inAdmin = adminPaths.some(isActive);
 
   return (
-    <header className="sticky top-0 z-40 bg-[#12305a] text-white">
+    <header className="sticky top-0 z-40 bg-[var(--topbar)] text-white">
       <div className="max-w-6xl mx-auto flex items-center gap-6 px-4 md:px-6 h-14">
         <Link href="/dashboard" className="flex items-center gap-2 shrink-0" title="Ir a Hoy">
           <img src="/icon.png" alt="" width={30} height={30} className="w-[30px] h-[30px] rounded-lg" />
@@ -44,16 +45,19 @@ export function TopNav() {
             </Link>
           ))}
         </nav>
+        <div className="ml-auto flex items-center gap-1">
         <Link
           href="/admin"
           aria-current={inAdmin ? "page" : undefined}
           className={cn(
-            "hidden md:block ml-auto px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
+            "hidden md:block px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
             inAdmin ? "bg-[#0e9bd4] text-white" : "text-white/75 hover:text-white hover:bg-white/10"
           )}
         >
           Admin
         </Link>
+        <TemaToggle />
+        </div>
       </div>
     </header>
   );
