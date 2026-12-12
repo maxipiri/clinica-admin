@@ -1029,7 +1029,7 @@ export function LaboratorioClient({
 
         /* Métricas */
         .lab-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
-        .lab-metric { background: white; border: 1px solid hsl(var(--border)); border-radius: 0.75rem; padding: 0.875rem 1rem; }
+        .lab-metric { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.75rem; padding: 0.875rem 1rem; }
         .lab-metric--danger { border-color: hsl(0 84% 60% / 0.3); background: hsl(0 84% 60% / 0.04); }
         .lab-metric--danger .lab-metric-value { color: hsl(0 72% 42%); }
         .lab-metric-label { font-size: 0.75rem; color: hsl(var(--muted-foreground)); margin-bottom: 0.25rem; }
@@ -1068,7 +1068,7 @@ export function LaboratorioClient({
         @media (min-width: 768px) { .lab-orders-grid { grid-template-columns: repeat(2, 1fr); } }
 
         /* Order card */
-        .lab-order-card { background: white; border: 1px solid hsl(var(--border)); border-radius: 0.875rem; padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; transition: box-shadow 0.15s; }
+        .lab-order-card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.875rem; padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; transition: box-shadow 0.15s; }
         .lab-order-card:hover { box-shadow: 0 4px 12px hsl(0 0% 0% / 0.07); }
         .lab-order-card--overdue { border-color: hsl(0 84% 60% / 0.35); background: hsl(0 84% 60% / 0.02); }
         .lab-order-header { display: flex; align-items: center; justify-content: space-between; }
@@ -1096,7 +1096,7 @@ export function LaboratorioClient({
 
         /* Billing */
         .lab-billing-list { display: flex; flex-direction: column; gap: 0.75rem; }
-        .lab-billing-card { background: white; border: 1px solid hsl(var(--border)); border-radius: 0.875rem; overflow: hidden; }
+        .lab-billing-card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.875rem; overflow: hidden; }
         .lab-billing-header { display: flex; align-items: center; justify-content: space-between; padding: 1rem; cursor: pointer; transition: background 0.15s; }
         .lab-billing-header:hover { background: hsl(var(--secondary)); }
         .lab-billing-lab { font-size: 0.9375rem; font-weight: 600; color: hsl(var(--foreground)); }
@@ -1111,7 +1111,7 @@ export function LaboratorioClient({
 
         /* Labs list */
         .lab-labs-list { display: flex; flex-direction: column; gap: 0.625rem; }
-        .lab-lab-card { display: flex; align-items: flex-start; gap: 0.875rem; background: white; border: 1px solid hsl(var(--border)); border-radius: 0.75rem; padding: 0.875rem 1rem; }
+        .lab-lab-card { display: flex; align-items: flex-start; gap: 0.875rem; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.75rem; padding: 0.875rem 1rem; }
         .lab-lab-icon { width: 36px; height: 36px; background: hsl(196 80% 38% / 0.1); border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; color: hsl(196 80% 35%); flex-shrink: 0; }
         .lab-lab-name { font-size: 0.9375rem; font-weight: 600; color: hsl(var(--foreground)); }
         .lab-lab-meta { font-size: 0.8125rem; color: hsl(var(--muted-foreground)); margin-top: 0.125rem; }
@@ -1127,7 +1127,7 @@ export function LaboratorioClient({
         .lab-modal-overlay { position: fixed; inset: 0; z-index: 100; background: hsl(0 0% 0% / 0.45); backdrop-filter: blur(2px); display: flex; align-items: flex-end; justify-content: center; animation: fadeIn 0.15s ease; }
         @media (min-width: 640px) { .lab-modal-overlay { align-items: center; padding: 1rem; } }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        .lab-modal { width: 100%; max-width: 560px; max-height: 90dvh; overflow-y: auto; background: white; border-radius: 1rem 1rem 0 0; padding: 1.5rem; animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+        .lab-modal { width: 100%; max-width: 560px; max-height: 90dvh; overflow-y: auto; background: hsl(var(--card)); border-radius: 1rem 1rem 0 0; padding: 1.5rem; animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
         @media (min-width: 640px) { .lab-modal { border-radius: 1rem; max-height: 85dvh; } }
         .lab-modal--sm { max-width: 420px; }
         .lab-modal--lg { max-width: 640px; }
@@ -1142,7 +1142,7 @@ export function LaboratorioClient({
         .lab-field { display: flex; flex-direction: column; gap: 0.375rem; }
         .lab-label { font-size: 0.875rem; font-weight: 500; color: hsl(222 47% 20%); }
         .lab-input { width: 100%; padding: 0.5rem 0.75rem; border: 1.5px solid hsl(var(--border)); border-radius: 0.5rem; font-size: 0.9375rem; color: hsl(var(--foreground)); background: hsl(var(--secondary) / 0.5); outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box; }
-        .lab-input:focus { border-color: hsl(196 80% 38%); box-shadow: 0 0 0 3px hsl(196 80% 38% / 0.12); background: white; }
+        .lab-input:focus { border-color: hsl(196 80% 38%); box-shadow: 0 0 0 3px hsl(196 80% 38% / 0.12); background: hsl(var(--card)); }
         .lab-form-error { font-size: 0.8125rem; color: hsl(0 72% 42%); background: hsl(0 84% 60% / 0.08); padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid hsl(0 84% 60% / 0.2); }
         .lab-form-actions { display: flex; gap: 0.5rem; justify-content: flex-end; padding-top: 0.25rem; }
 
