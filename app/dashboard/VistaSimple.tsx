@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Banknote, ReceiptText, HandCoins, FlaskConical, type LucideIcon } from "lucide-react";
 import { Monto, OjoMonto, useMontos } from "@/components/MontosPrivados";
 import { cn, formatCLP } from "@/lib/utils";
 
@@ -16,10 +18,25 @@ export type VistaSimpleData = {
   pendingOwed: number; // de eso, lo que será de las doctoras
 };
 
+export type MovimientoHoy = {
+  id: string;
+  hora: string; // HH:MM
+  texto: string;
+  medio: string;
+  monto: number; // con signo
+};
+
 const VERDE = "#0f9f6e";
 const MARINO = ["#12305a", "#3d5f91", "#7590b8"];
 const AMBAR = "#f2a600";
 const CELESTE = "#0e9bd4";
+
+const ACCIONES: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/atenciones", label: "Registrar pago", icon: Banknote },
+  { href: "/caja", label: "Anotar gasto", icon: ReceiptText },
+  { href: "/liquidaciones", label: "Pagar a doctora", icon: HandCoins },
+  { href: "/laboratorio", label: "Pedido laboratorio", icon: FlaskConical },
+];
 
 function fechaLarga(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -36,14 +53,24 @@ function saludo() {
 }
 function diaLlegada(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric" }).format(new Date(y, m - 1, d, 12));
+  const s = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric" }).format(new Date(y, m - 1, d, 12));
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /**
- * Inicio: cuánto puedes usar, y una barra que muestra cómo se reparte la plata
- * que hay entre lo disponible y lo que no es tuyo.
+ * Hoy: saludo, accesos rápidos, lo que pasó en el día y la plata disponible.
  */
-export function VistaSimple({ data, nombre, hoy }: { data: VistaSimpleData; nombre: string; hoy: string }) {
+export function VistaSimple({
+  data,
+  nombre,
+  hoy,
+  movimientos,
+}: {
+  data: VistaSimpleData;
+  nombre: string;
+  hoy: string;
+  movimientos: MovimientoHoy[];
+}) {
   const { isHidden } = useMontos();
   const oculto = isHidden("simple");
   const [hola, setHola] = useState("Hola");
@@ -60,24 +87,23 @@ export function VistaSimple({ data, nombre, hoy }: { data: VistaSimpleData; nomb
   const noEsTuya = owed + data.reserveProtesis + owedLab;
   const disponible = plata - noEsTuya;
 
-  // Partes de la barra (de izquierda a derecha)
   const partes = [
     { key: "disp", label: "Disponible", value: Math.max(0, disponible), color: VERDE },
     ...data.owedDentists.map((d, i) => ({
       key: `doc-${d.name}`,
-      label: d.name,
+      label: `Se le debe a ${d.name}`,
       value: d.amount,
       color: MARINO[i % MARINO.length],
     })),
-    ...data.owedLabs.map((l) => ({ key: `lab-${l.name}`, label: `Lab. ${l.name}`, value: l.amount, color: CELESTE })),
+    ...data.owedLabs.map((l) => ({ key: `lab-${l.name}`, label: `Laboratorio ${l.name}`, value: l.amount, color: CELESTE })),
     ...(data.reserveProtesis > 0
-      ? [{ key: "pro", label: "Guardar prótesis", value: data.reserveProtesis, color: AMBAR }]
+      ? [{ key: "pro", label: "Guardar para prótesis", value: data.reserveProtesis, color: AMBAR }]
       : []),
   ].filter((p) => p.value > 0);
   const total = Math.max(1, partes.reduce((t, p) => t + p.value, 0));
 
   return (
-    <section aria-labelledby="hola" className="space-y-4">
+    <section aria-labelledby="hola" className="space-y-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">{fechaLarga(hoy)}</p>
@@ -89,76 +115,134 @@ export function VistaSimple({ data, nombre, hoy }: { data: VistaSimpleData; nomb
         <OjoMonto k="simple" />
       </div>
 
-      <div className="rounded-2xl bg-card border border-[#e3eaf2] px-5 py-5 sm:px-7 sm:py-6">
-        <p className="text-sm text-muted-foreground">Disponible para usar</p>
-        <p
-          className={cn(
-            "font-display font-bold tracking-tight leading-none mt-1 text-[44px] sm:text-[56px]",
-            disponible >= 0 ? "text-[#0f9f6e]" : "text-rose-600"
-          )}
-        >
-          <Monto k="simple" value={disponible} />
-        </p>
-        {disponible < 0 && !oculto && (
-          <p className="text-sm text-rose-700 mt-2">Lo que debes es más de lo que hay en la cuenta.</p>
-        )}
+      {/* Accesos rápidos a lo que más se hace */}
+      <nav aria-label="Accesos rápidos" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {ACCIONES.map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            className="flex items-center gap-2.5 rounded-xl bg-card border border-[#e3eaf2] px-4 py-3 text-sm font-semibold text-[#12305a] hover:border-[#0e9bd4] focus-visible:outline-2 focus-visible:outline-[#0e9bd4] transition-colors"
+          >
+            <Icon className="w-5 h-5 text-[#0e9bd4] shrink-0" aria-hidden />
+            {label}
+          </Link>
+        ))}
+      </nav>
 
-        {/* La barra: cómo se reparte la plata que hay */}
-        <div
-          className="flex h-3 rounded-full overflow-hidden bg-muted mt-5"
-          role="img"
-          aria-label={
-            oculto
-              ? "Reparto de la plata (montos ocultos)"
-              : `De ${formatCLP(plata)}: ${partes.map((p) => `${p.label} ${formatCLP(p.value)}`).join(", ")}`
-          }
-        >
-          {!oculto &&
-            partes.map((p, i) => (
-              <span
-                key={p.key}
-                className={cn("h-full motion-safe:transition-[width] motion-safe:duration-700 ease-out", i > 0 && "border-l-2 border-card")}
-                style={{ width: listo ? `${(p.value / total) * 100}%` : "0%", background: p.color }}
-              />
-            ))}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-4 items-start">
+        {/* Lo que pasó hoy */}
+        <div className="rounded-2xl bg-card border border-[#e3eaf2] px-5 py-4">
+          <h2 className="font-display font-bold text-[17px] text-[#12305a] mb-1">Lo que pasó hoy</h2>
+          {movimientos.length === 0 ? (
+            <div className="py-8 text-center">
+              <p className="text-sm text-muted-foreground">Todavía no hay movimientos hoy.</p>
+              <Link href="/atenciones" className="inline-block mt-3 text-sm font-semibold text-[#0e9bd4] hover:underline">
+                Registrar el primer pago
+              </Link>
+            </div>
+          ) : (
+            <ul>
+              {movimientos.map((m) => (
+                <li
+                  key={m.id}
+                  className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 py-2.5 border-t border-[#eef2f7] first:border-t-0 text-sm"
+                >
+                  <span className="text-xs text-muted-foreground tabular-nums">{m.hora}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-foreground">{m.texto}</span>
+                    <span className="text-[11px] text-muted-foreground">{m.medio}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      m.monto >= 0 ? "text-[#0f9f6e]" : "text-[#c2410c]"
+                    )}
+                  >
+                    <Monto k="simple" value={m.monto} negative={m.monto < 0} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 mt-4">
-          {partes.map((p) => (
-            <div key={p.key}>
-              <dt className="text-[13px] text-muted-foreground flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ background: p.color }} aria-hidden />
-                {p.key.startsWith("doc-") ? `Se le debe a ${p.label}` : p.label}
-              </dt>
-              <dd className="font-semibold text-[15px] text-[#12305a] tabular-nums">
-                <Monto k="simple" value={p.value} />
-              </dd>
+        <div className="space-y-4">
+          {/* Disponible */}
+          <div className="rounded-2xl bg-card border border-[#e3eaf2] px-5 py-5">
+            <p className="text-sm text-muted-foreground">Disponible para usar</p>
+            <p
+              className={cn(
+                "font-display font-bold tracking-tight leading-none mt-1 text-[42px]",
+                disponible >= 0 ? "text-[#0f9f6e]" : "text-rose-600"
+              )}
+            >
+              <Monto k="simple" value={disponible} />
+            </p>
+            {disponible < 0 && !oculto && (
+              <p className="text-sm text-rose-700 mt-2">Lo que debes es más de lo que hay en la cuenta.</p>
+            )}
+            <div
+              className="flex h-2.5 rounded-full overflow-hidden bg-muted mt-4"
+              role="img"
+              aria-label={
+                oculto
+                  ? "Reparto de la plata (montos ocultos)"
+                  : `De ${formatCLP(plata)}: ${partes.map((p) => `${p.label} ${formatCLP(p.value)}`).join(", ")}`
+              }
+            >
+              {!oculto &&
+                partes.map((p, i) => (
+                  <span
+                    key={p.key}
+                    className={cn(
+                      "h-full motion-safe:transition-[width] motion-safe:duration-700 ease-out",
+                      i > 0 && "border-l-2 border-card"
+                    )}
+                    style={{ width: listo ? `${(p.value / total) * 100}%` : "0%", background: p.color }}
+                  />
+                ))}
             </div>
-          ))}
-          <div className="sm:border-l sm:pl-6 border-[#e3eaf2]">
-            <dt className="text-[13px] text-muted-foreground">En la cuenta{data.cash > 0 ? " y en efectivo" : ""}</dt>
-            <dd className="font-semibold text-[15px] text-[#12305a] tabular-nums">
-              <Monto k="simple" value={plata} />
-            </dd>
+            <dl className="mt-3 text-sm divide-y divide-[#eef2f7]">
+              <div className="flex justify-between py-1.5">
+                <dt className="text-muted-foreground">En la cuenta{data.cash > 0 ? " y en efectivo" : ""}</dt>
+                <dd className="font-semibold text-[#12305a] tabular-nums">
+                  <Monto k="simple" value={plata} />
+                </dd>
+              </div>
+              {partes
+                .filter((p) => p.key !== "disp")
+                .map((p) => (
+                  <div key={p.key} className="flex justify-between gap-3 py-1.5">
+                    <dt className="text-muted-foreground flex items-center gap-1.5 min-w-0">
+                      <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ background: p.color }} aria-hidden />
+                      <span className="truncate">{p.label}</span>
+                    </dt>
+                    <dd className="font-semibold text-[#12305a] tabular-nums">
+                      <Monto k="simple" value={p.value} />
+                    </dd>
+                  </div>
+                ))}
+            </dl>
           </div>
-        </dl>
-      </div>
 
-      {data.pendingCardNet > 0 && (
-        <p className="text-sm text-muted-foreground px-1">
-          {data.pendingCardArrives ? `El ${diaLlegada(data.pendingCardArrives)}` : "Pronto"} llegan{" "}
-          <span className="font-semibold text-[#12305a]">
-            <Monto k="simple" value={data.pendingCardNet} />
-          </span>{" "}
-          de la máquina
-          {data.pendingOwed > 0 && (
-            <>
-              ; de eso, <Monto k="simple" value={data.pendingOwed} /> es de las doctoras
-            </>
+          {/* Lo que llega de la máquina */}
+          {data.pendingCardNet > 0 && (
+            <div className="rounded-2xl bg-[#e3f5fc] border border-[#c5e9f8] px-5 py-4 text-[#0b5f85]">
+              <p className="font-display font-bold text-[15px]">
+                {data.pendingCardArrives ? `${diaLlegada(data.pendingCardArrives)} llega de la máquina` : "Por llegar de la máquina"}
+              </p>
+              <p className="font-display font-bold text-[26px] leading-tight mt-0.5">
+                <Monto k="simple" value={data.pendingCardNet} />
+              </p>
+              {data.pendingOwed > 0 && (
+                <p className="text-[13px] mt-1">
+                  De eso, <Monto k="simple" value={data.pendingOwed} /> es de las doctoras.
+                </p>
+              )}
+            </div>
           )}
-          .
-        </p>
-      )}
+        </div>
+      </div>
     </section>
   );
 }

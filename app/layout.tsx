@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Onest, Bricolage_Grotesque } from "next/font/google";
 import "./globals.css";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { TopNav } from "@/components/layout/TopNav";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { headers } from "next/headers";
 
@@ -41,13 +41,13 @@ export default async function RootLayout({
           <>{children}</>
         ) : (
           // Layout con navegación para el dashboard
-          <div className="flex min-h-screen">
-            {/* Sidebar — solo desktop */}
-            <Sidebar />
+          <div className="flex flex-col min-h-screen">
+            {/* Barra superior (en el celular solo el logo; abajo está la barra de pestañas) */}
+            <TopNav />
 
             {/* Contenido principal */}
-            <main className="flex-1 flex flex-col min-h-screen">
-              <div className="flex-1 p-4 md:p-6 pb-20 md:pb-6">
+            <main className="flex-1 w-full max-w-6xl mx-auto">
+              <div className="p-4 md:p-6 pb-20 md:pb-8">
                 {children}
               </div>
             </main>
