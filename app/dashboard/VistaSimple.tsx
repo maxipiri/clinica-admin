@@ -27,7 +27,7 @@ export type MovimientoHoy = {
 };
 
 const VERDE = "#0f9f6e";
-const MARINO = ["#12305a", "#3d5f91", "#7590b8"];
+const MARINO = ["var(--seg-doc)", "#4f74ab", "#8aa3c8"];
 const AMBAR = "#f2a600";
 const CELESTE = "#0e9bd4";
 
@@ -107,7 +107,7 @@ export function VistaSimple({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">{fechaLarga(hoy)}</p>
-          <h1 id="hola" className="font-display text-[28px] leading-tight font-bold tracking-tight text-[#12305a]">
+          <h1 id="hola" className="font-display text-[28px] leading-tight font-bold tracking-tight text-[var(--ink)]">
             {hola}
             {nombre ? `, ${nombre}` : ""}
           </h1>
@@ -121,7 +121,7 @@ export function VistaSimple({
           <Link
             key={href}
             href={href}
-            className="flex items-center gap-2.5 rounded-xl bg-card border border-[#e3eaf2] px-4 py-3 text-sm font-semibold text-[#12305a] hover:border-[#0e9bd4] focus-visible:outline-2 focus-visible:outline-[#0e9bd4] transition-colors"
+            className="flex items-center gap-2.5 rounded-xl bg-card border border-[var(--line)] px-4 py-3 text-sm font-semibold text-[var(--ink)] hover:border-[#0e9bd4] focus-visible:outline-2 focus-visible:outline-[#0e9bd4] transition-colors"
           >
             <Icon className="w-5 h-5 text-[#0e9bd4] shrink-0" aria-hidden />
             {label}
@@ -131,8 +131,8 @@ export function VistaSimple({
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-4 items-start">
         {/* Lo que pasó hoy */}
-        <div className="rounded-2xl bg-card border border-[#e3eaf2] px-5 py-4">
-          <h2 className="font-display font-bold text-[17px] text-[#12305a] mb-1">Lo que pasó hoy</h2>
+        <div className="rounded-2xl bg-card border border-[var(--line)] px-5 py-4">
+          <h2 className="font-display font-bold text-[17px] text-[var(--ink)] mb-1">Lo que pasó hoy</h2>
           {movimientos.length === 0 ? (
             <div className="py-8 text-center">
               <p className="text-sm text-muted-foreground">Todavía no hay movimientos hoy.</p>
@@ -145,7 +145,7 @@ export function VistaSimple({
               {movimientos.map((m) => (
                 <li
                   key={m.id}
-                  className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 py-2.5 border-t border-[#eef2f7] first:border-t-0 text-sm"
+                  className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 py-2.5 border-t border-[var(--line-soft)] first:border-t-0 text-sm"
                 >
                   <span className="text-xs text-muted-foreground tabular-nums">{m.hora}</span>
                   <span className="min-w-0">
@@ -168,7 +168,7 @@ export function VistaSimple({
 
         <div className="space-y-4">
           {/* Disponible */}
-          <div className="rounded-2xl bg-card border border-[#e3eaf2] px-5 py-5">
+          <div className="rounded-2xl bg-card border border-[var(--line)] px-5 py-5">
             <p className="text-sm text-muted-foreground">Disponible para usar</p>
             <p
               className={cn(
@@ -202,10 +202,10 @@ export function VistaSimple({
                   />
                 ))}
             </div>
-            <dl className="mt-3 text-sm divide-y divide-[#eef2f7]">
+            <dl className="mt-3 text-sm divide-y divide-[var(--line-soft)]">
               <div className="flex justify-between py-1.5">
                 <dt className="text-muted-foreground">En la cuenta{data.cash > 0 ? " y en efectivo" : ""}</dt>
-                <dd className="font-semibold text-[#12305a] tabular-nums">
+                <dd className="font-semibold text-[var(--ink)] tabular-nums">
                   <Monto k="simple" value={plata} />
                 </dd>
               </div>
@@ -217,7 +217,7 @@ export function VistaSimple({
                       <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ background: p.color }} aria-hidden />
                       <span className="truncate">{p.label}</span>
                     </dt>
-                    <dd className="font-semibold text-[#12305a] tabular-nums">
+                    <dd className="font-semibold text-[var(--ink)] tabular-nums">
                       <Monto k="simple" value={p.value} />
                     </dd>
                   </div>
@@ -227,7 +227,7 @@ export function VistaSimple({
 
           {/* Lo que llega de la máquina */}
           {data.pendingCardNet > 0 && (
-            <div className="rounded-2xl bg-[#e3f5fc] border border-[#c5e9f8] px-5 py-4 text-[#0b5f85]">
+            <div className="rounded-2xl bg-[var(--info-bg)] border border-[var(--info-line)] px-5 py-4 text-[var(--info-ink)]">
               <p className="font-display font-bold text-[15px]">
                 {data.pendingCardArrives ? `${diaLlegada(data.pendingCardArrives)} llega de la máquina` : "Por llegar de la máquina"}
               </p>
