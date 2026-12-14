@@ -8,9 +8,9 @@ export const metadata: Metadata = {
 
 const items = [
   { href: "/graficos", label: "Gráficos", desc: "Entradas y salidas mes a mes", icon: BarChart3 },
-  { href: "/liquidaciones", label: "Liquidaciones", desc: "Pagar a las doctoras y ver lo pagado", icon: Receipt },
+  { href: "/liquidaciones", label: "Liquidaciones", desc: "Pago a doctores y lo ya pagado", icon: Receipt },
   { href: "/pacientes", label: "Pacientes", desc: "Datos y celulares de los pacientes", icon: Users },
-  { href: "/dentistas", label: "Dentistas", desc: "Doctoras y sus porcentajes", icon: UserRound },
+  { href: "/dentistas", label: "Dentistas", desc: "Doctores y sus porcentajes", icon: UserRound },
   { href: "/prestaciones", label: "Prestaciones", desc: "Tratamientos y precios", icon: Tags },
 ];
 

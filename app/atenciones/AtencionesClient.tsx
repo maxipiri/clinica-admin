@@ -138,6 +138,23 @@ export function AtencionesClient({
 
   // Ojo para ocultar montos (como en las apps del banco). Se recuerda en este navegador.
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
+  // Cuadros por categoría: por defecto solo título y botón; la flecha despliega los montos
+  const ABIERTOS_KEY = "clinica-admin:atenciones-cuadros-abiertos";
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      setAbiertos(JSON.parse(localStorage.getItem(ABIERTOS_KEY) || "{}"));
+    } catch {}
+  }, []);
+  function toggleAbierto(key: string) {
+    setAbiertos((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(ABIERTOS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
   useEffect(() => {
     try {
       const saved = localStorage.getItem("clinica-admin:montos-ocultos");
@@ -351,7 +368,7 @@ export function AtencionesClient({
               <button
                 type="button"
                 onClick={() => setFilterCategory(active ? "all" : key)}
-                className="p-4 text-left flex-1 rounded-t-xl hover:bg-accent/50"
+                className="px-4 pt-4 pb-1 text-left rounded-t-xl hover:bg-accent/50"
                 title={active ? "Quitar filtro" : `Ver solo ${plural}`}
               >
                 <div className="flex items-center justify-between">
@@ -361,7 +378,18 @@ export function AtencionesClient({
                   </span>
                   <span className="text-xs text-muted-foreground mr-8">{t.count}</span>
                 </div>
-                <dl className="mt-3 space-y-1 text-xs">
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleAbierto(key)}
+                aria-expanded={!!abiertos[key]}
+                className="mx-3 mb-2 flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                {abiertos[key] ? "Ocultar montos" : "Ver montos"}
+                <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", abiertos[key] && "rotate-180")} />
+              </button>
+              {abiertos[key] && (
+                <dl className="px-4 pb-3 space-y-1 text-xs">
                   <div className="flex justify-between">
                     <dt className="text-muted-foreground">Total</dt>
                     <dd className="font-semibold text-foreground">{money(key, t.billed)}</dd>
@@ -377,7 +405,7 @@ export function AtencionesClient({
                     </dd>
                   </div>
                 </dl>
-              </button>
+              )}
               <EyeToggle
                 hidden={!!hidden[key]}
                 onClick={() => toggleHidden(key)}
