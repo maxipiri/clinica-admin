@@ -377,6 +377,18 @@ export function NuevaAtencionModal({
                     <span>Total visita ({cart.length})</span>
                     <span className="font-mono">{formatCLP(cartTotal)}</span>
                   </div>
+                  {cart.length > 1 && (
+                    <p className="px-3 pb-2 bg-muted/40 text-[11px] text-muted-foreground">
+                      Se guarda como una sola atención: {(() => {
+                        const counts = new Map<string, number>();
+                        for (const i of cart) {
+                          const n = i.description.trim() || "Tratamiento";
+                          counts.set(n, (counts.get(n) ?? 0) + 1);
+                        }
+                        return [...counts.entries()].map(([n, c]) => (c > 1 ? `${c} × ${n}` : n)).join(" + ");
+                      })()}
+                    </p>
+                  )}
                 </div>
               )}
               <button
