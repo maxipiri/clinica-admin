@@ -34,7 +34,7 @@ const CELESTE = "#0e9bd4";
 const ACCIONES: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/atenciones", label: "Registrar pago", icon: Banknote },
   { href: "/caja", label: "Anotar gasto", icon: ReceiptText },
-  { href: "/liquidaciones", label: "Pagar a doctora", icon: HandCoins },
+  { href: "/liquidaciones", label: "Pago a doctores", icon: HandCoins },
   { href: "/laboratorio", label: "Pedido laboratorio", icon: FlaskConical },
 ];
 
@@ -236,7 +236,7 @@ export function VistaSimple({
               </p>
               {data.pendingOwed > 0 && (
                 <p className="text-[13px] mt-1">
-                  De eso, <Monto k="simple" value={data.pendingOwed} /> es de las doctoras.
+                  De eso, <Monto k="simple" value={data.pendingOwed} /> es de los doctores.
                 </p>
               )}
             </div>

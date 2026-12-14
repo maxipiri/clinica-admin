@@ -190,7 +190,7 @@ export default async function DashboardPage({
         .join(" · "),
     },
     {
-      label: "Doctoras (lo que les toca de lo que pagaron los pacientes)",
+      label: "Doctores (lo que les toca de lo que pagaron los pacientes)",
       value: -summary.dentists || 0,
       show: true,
       note:
@@ -297,7 +297,7 @@ export default async function DashboardPage({
           <p className={cn("text-3xl font-extrabold mt-1", summary.clinic_keeps >= 0 ? "text-emerald-600" : "text-rose-600")}>
             <Monto k="ganancia" value={summary.clinic_keeps} />
           </p>
-          <p className="text-xs text-muted-foreground mt-1">Ya descontado: máquina, doctoras, laboratorio y gastos</p>
+          <p className="text-xs text-muted-foreground mt-1">Ya descontado: máquina, doctores, laboratorio y gastos</p>
           {pendingRecurring.length > 0 && (
             <p className="text-xs text-amber-600 mt-1">
               Faltan cargar {pendingRecurring.length} gasto(s) fijo(s): quedará menos.
