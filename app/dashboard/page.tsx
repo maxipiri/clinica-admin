@@ -347,7 +347,7 @@ export default async function DashboardPage({
               </div>
               <p className="text-xs text-muted-foreground pt-2">
                 Todo se cuenta en el mes en que entra o sale la plata. Prótesis: el abono entra el mes en que se abona; al
-                terminarla entra el saldo y salen el laboratorio y la parte completa de la doctora.
+                terminarla entra el saldo y salen el laboratorio y la parte completa del doctor.
               </p>
             </div>
           </div>

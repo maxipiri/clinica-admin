@@ -34,7 +34,7 @@ export function CierreMes({ day, prevMonth, prevName }: { day: number; prevMonth
       </p>
       <ol className="text-sm list-decimal pl-5 space-y-0.5">
         <li>Revisa que estén anotados todos los pagos y gastos de {prevName}.</li>
-        <li>Págale a cada doctora lo de {prevName} en Liquidaciones.</li>
+        <li>Págale a cada doctor lo de {prevName} en Liquidaciones.</li>
         <li>Descarga el resumen en Excel y guárdalo como respaldo.</li>
       </ol>
       <div className="flex flex-wrap gap-2 pt-1">
