@@ -75,7 +75,7 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
   const maxDia = Math.max(1, ...dias.map((d) => d.amount));
 
   const salidasDetalle = [
-    { label: "Doctoras", value: sel.dentists },
+    { label: "Doctores", value: sel.dentists },
     { label: "Máquina", value: sel.card_fees },
     { label: "Laboratorio", value: sel.lab },
     { label: "Insumos", value: sel.supplies },
@@ -119,7 +119,7 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
           <p className="text-2xl font-bold" style={{ color: AZUL }}>{formatCLP(entradasMes)}</p>
         </div>
         <div className="p-4 rounded-xl bg-card border border-border">
-          <p className="text-xs text-muted-foreground">Salió (máquina, doctoras, laboratorio y gastos)</p>
+          <p className="text-xs text-muted-foreground">Salió (máquina, doctores, laboratorio y gastos)</p>
           <p className="text-2xl font-bold" style={{ color: NARANJO }}>{formatCLP(salidasMes)}</p>
         </div>
         <div className="p-4 rounded-xl bg-card border border-border">
