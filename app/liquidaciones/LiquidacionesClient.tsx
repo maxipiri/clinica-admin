@@ -297,7 +297,7 @@ export function LiquidacionesClient({
                       <th className="text-left font-semibold px-3 py-2">Paciente / tratamiento</th>
                       <th className="text-right font-semibold px-3 py-2">Monto pagado</th>
                       <th className="text-left font-semibold px-3 py-2">Regla</th>
-                      <th className="text-right font-semibold px-3 py-2">Parte doctora</th>
+                      <th className="text-right font-semibold px-3 py-2">Parte doctor</th>
                       <th className="text-left font-semibold px-3 py-2">Estado</th>
                     </tr>
                   </thead>
@@ -363,7 +363,7 @@ export function LiquidacionesClient({
                 <p className="px-3 py-2 text-[11px] text-muted-foreground border-t border-border">
                   Marca lo que le pagas ahora y aprieta &quot;Pagar marcados&quot;: queda tachado y no se vuelve a sumar.
                   Lo pagado con tarjeta que todavía no llega a la cuenta queda sin marcar. Prótesis: la parte completa de
-                  la doctora se paga cuando el paciente termina de pagar (los abonos no se liquidan).
+                  al doctor se le paga cuando el paciente termina de pagar (los abonos no se liquidan).
                 </p>
               </div>
             )}
