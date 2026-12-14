@@ -98,7 +98,7 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
                 </div>
                 {totalGuardar > 0 && (
                   <div className="flex justify-between text-xs font-semibold text-amber-700">
-                    <span>Guarda de los abonos (para lab y doctora al terminar)</span>
+                    <span>Guarda de los abonos (para lab y doctor al terminar)</span>
                     <span className="font-mono">
                       <Monto k="protesis" value={totalGuardar} />
                     </span>

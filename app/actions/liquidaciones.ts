@@ -514,10 +514,10 @@ export async function payDentistItems(data: {
       for (const l of ap.payments) lines.set(l.id, { share: l.share, appointment_id: ap.id, paid_on: l.paid_on });
 
     const chosen = data.income_ids.map((id) => ({ id, line: lines.get(id) }));
-    if (chosen.some((c) => !c.line)) return { error: "Hay un tratamiento que no es de esta doctora o de este mes" };
+    if (chosen.some((c) => !c.line)) return { error: "Hay un tratamiento que no es de este doctor o de este mes" };
     if (chosen.some((c) => c.line!.paid_on)) return { error: "Hay un tratamiento que ya estaba pagado. Recarga la página." };
     const amount = chosen.reduce((t, c) => t + c.line!.share, 0);
-    if (amount <= 0) return { error: "Lo marcado no tiene monto para la doctora" };
+    if (amount <= 0) return { error: "Lo marcado no tiene monto para el doctor" };
 
     const { supabase, clinic_id, user_id } = await getClinicId();
     const today = todaySantiago();
