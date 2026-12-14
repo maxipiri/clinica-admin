@@ -380,9 +380,23 @@ async function syncLabOrder(
 }
 
 /**
+ * Junta los tratamientos de una visita en una sola descripción.
+ * Iguales se agrupan: "Exodoncia s.c" ×2 → "2 × Exodoncia s.c".
+ * Distintos se unen con "+": "Limpieza + Destartraje".
+ */
+function describeVisit(items: { description: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const i of items) {
+    const name = i.description.trim();
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([name, n]) => (n > 1 ? `${n} × ${name}` : name)).join(" + ");
+}
+
+/**
  * Registra una atención. En General y Ortodoncia se pueden enviar varios
- * tratamientos de la misma visita (campo "items", JSON): se crea una atención
- * por tratamiento y el abono inicial se reparte en orden.
+ * tratamientos de la misma visita (campo "items", JSON): se guardan como UNA
+ * sola atención, con el total de la visita y los tratamientos en la descripción.
  */
 export async function createAppointment(
   formData: FormData
@@ -401,6 +415,17 @@ export async function createAppointment(
       const list = z.array(cartItemSchema).min(1, "Agrega al menos un tratamiento").safeParse(JSON.parse(raw.items));
       if (!list.success) return { error: list.error.errors[0].message };
       items = list.data;
+      // Una visita = una atención (aunque tenga varios tratamientos)
+      if (items.length > 1) {
+        const ids = [...new Set(items.map((i) => i.treatment_id || null))];
+        items = [
+          {
+            treatment_id: ids.length === 1 ? ids[0] : null,
+            description: describeVisit(items),
+            amount: items.reduce((sum, i) => sum + i.amount, 0),
+          },
+        ];
+      }
     }
 
     const total = items.reduce((sum, i) => sum + i.amount, 0);
