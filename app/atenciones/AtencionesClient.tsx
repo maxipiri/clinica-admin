@@ -39,7 +39,7 @@ import type {
 import type { Dentist } from "@/app/actions/dentistas";
 import type { Patient } from "@/app/actions/pacientes";
 import { NuevaAtencionModal } from "./NuevaAtencionModal";
-import { CATEGORIES, GENERAL_CATEGORY, PAYMENT_METHOD_LABEL } from "./categories";
+import { CATEGORIES, CATEGORY_BADGE, GENERAL_CATEGORY, PAYMENT_METHOD_LABEL } from "./categories";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
 
 const STATUS_CONFIG: Record<PaymentStatus, { label: string; bg: string; text: string; icon: React.ReactNode }> = {
@@ -516,7 +516,7 @@ export function AtencionesClient({
                       <span className="text-xs font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground">
                         {a.date}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary">
+                      <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded ${CATEGORY_BADGE[cat.key] ?? CATEGORY_BADGE.general}`}>
                         <cat.icon className="w-3 h-3" />
                         {cat.label}
                       </span>
