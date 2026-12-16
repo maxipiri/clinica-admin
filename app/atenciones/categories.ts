@@ -36,3 +36,22 @@ export const CATEGORY_COLOR: Record<TreatmentCategory, { main: string; bg: strin
   aesthetics: { main: "#d97706", bg: "#fffbeb", border: "#fde68a" },   // ámbar
   general: { main: "#475569", bg: "#f8fafc", border: "#e2e8f0" },      // gris
 };
+
+/**
+ * Color de la etiqueta de categoría en la lista de Atenciones.
+ * (Laboratorio usa CATEGORY_COLOR, que se deja como está.)
+ */
+export const CATEGORY_BADGE: Record<TreatmentCategory, string> = {
+  // Azul, como estaba
+  general: "bg-primary/10 text-primary",
+  // Verde salvia
+  orthodontics: "bg-[#e4ecdf] text-[#4f6b45] dark:bg-[#2c3a28] dark:text-[#c3d6b8]",
+  // Rosado palo rosa
+  aesthetics: "bg-[#f6e3e5] text-[#9c4f5b] dark:bg-[#43282d] dark:text-[#ecc3c9]",
+  // Negro
+  implant: "bg-[#1c1c1e] text-white dark:bg-black dark:text-white dark:ring-1 dark:ring-white/25",
+  // Amarillo mantequilla
+  endodontics: "bg-[#fbf1c7] text-[#7a6114] dark:bg-[#40371a] dark:text-[#f3e3a2]",
+  // Lila suave (no se pidió color; distinto de los demás)
+  prosthesis: "bg-[#ece6f6] text-[#5e4a8a] dark:bg-[#332b47] dark:text-[#d4c8f0]",
+};
