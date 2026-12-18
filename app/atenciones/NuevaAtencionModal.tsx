@@ -98,6 +98,8 @@ export function NuevaAtencionModal({
     startCategory === "prosthesis" ? String(ABONO_INICIAL_PROTESIS) : "0"
   );
   const [payMethod, setPayMethod] = useState("");
+  // General / Ortodoncia / Estética: por defecto el paciente paga todo en la visita
+  const [payAll, setPayAll] = useState(true);
   const [labCost, setLabCost] = useState(editing ? String(editing.lab_cost) : "0");
   const [suppliesCost, setSuppliesCost] = useState(editing ? String(editing.supplies_cost) : "0");
   const [crownQty, setCrownQty] = useState(startCrownQty);
@@ -143,6 +145,7 @@ export function NuevaAtencionModal({
     setProsQty(1);
     setCrownUnit(String(CORONA_DEFAULT));
     if (!isEdit) setPaid(c === "prosthesis" ? String(ABONO_INICIAL_PROTESIS) : "0");
+    setPayAll(true);
     if (c === "implant") {
       if (implantItem) {
         setTreatmentId(implantItem.id);
@@ -205,6 +208,12 @@ export function NuevaAtencionModal({
     setCart((c) => c.map((i) => (i.key === key ? { ...i, ...patch } : i)));
   }
 
+  /** Solo endodoncias, implantes y prótesis llevan abono; el resto se paga completo (salvo que se desmarque). */
+  const visitTotal = cartMode ? cartTotal : num(amount);
+  const fullPayCat =
+    !isEdit && (category === "general" || category === "orthodontics" || category === "aesthetics");
+  const paidValue = fullPayCat && payAll ? String(visitTotal) : paid;
+
   // ─── Cálculo en vivo ───────────────────────────────────────────────────────
   const calc = useMemo(() => {
     const a = cartMode ? cartTotal : num(amount);
@@ -225,9 +234,9 @@ export function NuevaAtencionModal({
       : 0;
     const profit = computeClinicProfit(a, lab, sup, pay);
     const alreadyPaid = editing?.paid_amount ?? 0;
-    const paidNow = isEdit ? 0 : Math.min(num(paid), a);
+    const paidNow = isEdit ? 0 : Math.min(num(paidValue), a);
     return { a, lab, sup, pay, profit, paidNow, balance: a - alreadyPaid - paidNow };
-  }, [amount, effectiveLab, suppliesCost, payMode, pct, fixed, paid, dentist, editing, isEdit, cartMode, cartTotal]);
+  }, [amount, effectiveLab, suppliesCost, payMode, pct, fixed, paidValue, dentist, editing, isEdit, cartMode, cartTotal]);
 
   const selectedProsthesis = prosthesisItems.find((t) => t.id === treatmentId);
   const showLabCost = category === "prosthesis" || (isPickerCat && num(labCost) > 0);
@@ -574,6 +583,38 @@ export function NuevaAtencionModal({
               <div>
                 <label className={labelCls}>Ya cobrado</label>
                 <p className="px-3 py-2 rounded-lg bg-muted font-mono">{formatCLP(editing!.paid_amount)}</p>
+              </div>
+            ) : fullPayCat ? (
+              <div>
+                <label className={labelCls}>{payAll ? "Pagó (CLP)" : "Abono inicial (CLP)"}</label>
+                {payAll ? (
+                  <>
+                    <p className="px-3 py-2 rounded-lg bg-muted font-mono">{formatCLP(visitTotal)}</p>
+                    <input type="hidden" name="paid_amount" value={String(visitTotal)} />
+                  </>
+                ) : (
+                  <input
+                    name="paid_amount"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={paid}
+                    onChange={(e) => setPaid(e.target.value)}
+                    className={cn(inputCls, "font-mono")}
+                  />
+                )}
+                <label className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={payAll}
+                    onChange={(e) => {
+                      setPayAll(e.target.checked);
+                      if (!e.target.checked) setPaid("0");
+                    }}
+                    className="accent-primary"
+                  />
+                  Pagó todo
+                </label>
               </div>
             ) : (
               <div>
