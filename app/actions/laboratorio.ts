@@ -23,6 +23,18 @@ export type Lab = {
   active: boolean;
 };
 
+/** Un trabajo de la lista de precios de un laboratorio. */
+export type LabPrice = {
+  id: string;
+  lab_id: string;
+  group_name: string;
+  name: string;
+  price: number;
+  /** "desde": el laboratorio puede cobrar más */
+  price_from: boolean;
+  active: boolean;
+};
+
 export type LabOrder = {
   id: string;
   lab_id: string;
@@ -206,6 +218,102 @@ export async function toggleLabActive(
       .eq("id", id);
     if (error) return { error: error.message };
     revalidatePath("/laboratorio");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+// ─── LISTA DE PRECIOS ─────────────────────────────────────────────────────────
+
+const labPriceSchema = z.object({
+  lab_id: z.string().uuid("Laboratorio inválido"),
+  group_name: z.string().trim().min(1, "El grupo es obligatorio").max(80),
+  name: z.string().trim().min(1, "El nombre es obligatorio").max(160),
+  price: z.coerce.number().int("Precio inválido").min(0, "Precio inválido"),
+});
+
+export async function getLabPrices(onlyActive = true): Promise<LabPrice[]> {
+  try {
+    const { supabase } = await getClinicId();
+    let q = supabase
+      .from("lab_prices")
+      .select("id, lab_id, group_name, name, price, price_from, active")
+      .order("sort")
+      .order("created_at");
+    if (onlyActive) q = q.eq("active", true);
+    const { data, error } = await q;
+    if (error) {
+      console.warn("getLabPrices warning:", error.message);
+      return [];
+    }
+    return data ?? [];
+  } catch (err) {
+    console.warn("getLabPrices error:", err);
+    return [];
+  }
+}
+
+export async function createLabPrice(data: {
+  lab_id: string;
+  group_name: string;
+  name: string;
+  price: number;
+}): Promise<{ error: string | null }> {
+  try {
+    const parsed = labPriceSchema.safeParse(data);
+    if (!parsed.success) return { error: parsed.error.errors[0].message };
+    const { supabase, clinic_id } = await getClinicId();
+    const { error } = await supabase
+      .from("lab_prices")
+      .insert({ clinic_id, ...parsed.data, sort: 900 });
+    if (error) {
+      return { error: error.code === "23505" ? "Ese trabajo ya está en la lista" : error.message };
+    }
+    revalidatePath("/laboratorio");
+    revalidatePath("/atenciones");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Laboratorio y trabajo de cada orden (para editar la atención con sus datos reales). */
+export type LabOrderRef = { id: string; lab_id: string; description: string | null; lab_paid: boolean };
+export async function getLabOrderRefs(): Promise<LabOrderRef[]> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data, error } = await supabase
+      .from("lab_orders")
+      .select("id, lab_id, description, lab_paid")
+      .is("voided_at", null)
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.warn("getLabOrderRefs warning:", error.message);
+      return [];
+    }
+    return data ?? [];
+  } catch (err) {
+    console.warn("getLabOrderRefs error:", err);
+    return [];
+  }
+}
+
+/** Cambia el precio u oculta un trabajo. No toca las órdenes ya creadas. */
+export async function updateLabPrice(
+  id: string,
+  data: { price?: number; active?: boolean }
+): Promise<{ error: string | null }> {
+  try {
+    const parsed = z
+      .object({ price: z.number().int().min(0).optional(), active: z.boolean().optional() })
+      .safeParse(data);
+    if (!parsed.success) return { error: "Precio inválido" };
+    const { supabase } = await getClinicId();
+    const { error } = await supabase.from("lab_prices").update(parsed.data).eq("id", id);
+    if (error) return { error: error.message };
+    revalidatePath("/laboratorio");
+    revalidatePath("/atenciones");
     return { error: null };
   } catch (e) {
     return { error: (e as Error).message };

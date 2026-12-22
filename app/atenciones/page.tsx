@@ -6,6 +6,8 @@ import { getPatients } from "@/app/actions/pacientes";
 import type { Appointment, TreatmentItem } from "@/app/actions/atenciones";
 import type { Dentist } from "@/app/actions/dentistas";
 import type { Patient } from "@/app/actions/pacientes";
+import { getLabs, getLabPrices, getLabOrderRefs } from "@/app/actions/laboratorio";
+import type { Lab, LabPrice, LabOrderRef } from "@/app/actions/laboratorio";
 import { AtencionesClient } from "./AtencionesClient";
 
 export const metadata: Metadata = {
@@ -17,6 +19,9 @@ export default async function AtencionesPage() {
   let dentists: Dentist[] = [];
   let patients: Patient[] = [];
   let treatments: TreatmentItem[] = [];
+  let labs: Lab[] = [];
+  let labPrices: LabPrice[] = [];
+  let labOrderRefs: LabOrderRef[] = [];
 
   try {
     const results = await Promise.allSettled([
@@ -24,12 +29,18 @@ export default async function AtencionesPage() {
       getDentists(false),
       getPatients(),
       getTreatmentsCatalog(),
+      getLabs(),
+      getLabPrices(),
+      getLabOrderRefs(),
     ]);
 
     if (results[0].status === "fulfilled") appointments = results[0].value ?? [];
     if (results[1].status === "fulfilled") dentists = results[1].value ?? [];
     if (results[2].status === "fulfilled") patients = results[2].value ?? [];
     if (results[3].status === "fulfilled") treatments = results[3].value ?? [];
+    if (results[4].status === "fulfilled") labs = results[4].value ?? [];
+    if (results[5].status === "fulfilled") labPrices = results[5].value ?? [];
+    if (results[6].status === "fulfilled") labOrderRefs = results[6].value ?? [];
   } catch (err) {
     console.error("Error loading /atenciones:", err);
   }
@@ -51,6 +62,9 @@ export default async function AtencionesPage() {
         dentists={dentists}
         patients={patients}
         treatments={treatments}
+        labs={labs}
+        labPrices={labPrices}
+        labOrderRefs={labOrderRefs}
       />
     </div>
   );

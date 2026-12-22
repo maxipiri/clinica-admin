@@ -31,10 +31,12 @@ import {
   payLabMonth,
   registerLabStep,
 } from "@/app/actions/laboratorio";
+import { ListaPrecios } from "./ListaPrecios";
 import type {
   Lab,
   LabOrder,
   LabOrderEvent,
+  LabPrice,
   LabBillingSummary,
   LabStatus,
 } from "@/app/actions/laboratorio";
@@ -177,12 +179,17 @@ function NewLabModal({ onClose }: { onClose: () => void }) {
 
 // ─── Modal: Nueva orden ───────────────────────────────────────────────────────
 
-function NewOrderModal({ labs, onClose }: { labs: Lab[]; onClose: () => void }) {
+function NewOrderModal({ labs, prices, onClose }: { labs: Lab[]; prices: LabPrice[]; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
   const today = new Date().toISOString().split("T")[0];
   const currentMonth = today.substring(0, 7);
+  const [labId, setLabId] = useState("");
+  const [workType, setWorkType] = useState("");
+  const [cost, setCost] = useState("0");
+  const labList = prices.filter((p) => p.lab_id === labId && p.active);
+  const labGroups = [...new Set(labList.map((p) => p.group_name))];
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -205,14 +212,41 @@ function NewOrderModal({ labs, onClose }: { labs: Lab[]; onClose: () => void }) 
           <div className="lab-form-grid">
             <div className="lab-field">
               <label htmlFor="ord-lab" className="lab-label">Laboratorio *</label>
-              <select id="ord-lab" name="lab_id" className="lab-input" required>
+              <select id="ord-lab" name="lab_id" className="lab-input" required value={labId} onChange={(e) => setLabId(e.target.value)}>
                 <option value="">Seleccionar...</option>
                 {labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
             </div>
+            {labList.length > 0 && (
+              <div className="lab-field">
+                <label htmlFor="ord-pick" className="lab-label">Elegir de su lista de precios</label>
+                <select
+                  id="ord-pick"
+                  className="lab-input"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const p = labList.find((x) => x.id === e.target.value);
+                    if (!p) return;
+                    setWorkType(`${p.group_name}: ${p.name}`.slice(0, 120));
+                    setCost(String(p.price));
+                  }}
+                >
+                  <option value="">Seleccionar...</option>
+                  {labGroups.map((g) => (
+                    <optgroup key={g} label={g}>
+                      {labList.filter((p) => p.group_name === g).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} · {p.price_from ? "desde " : ""}{formatCLP(p.price)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="lab-field">
               <label htmlFor="ord-worktype" className="lab-label">Tipo de trabajo *</label>
-              <input id="ord-worktype" name="work_type" type="text" className="lab-input" placeholder="Ej: Corona metal-cerámica" required maxLength={120} />
+              <input id="ord-worktype" name="work_type" type="text" className="lab-input" placeholder="Ej: Corona metal-cerámica" required maxLength={120} value={workType} onChange={(e) => setWorkType(e.target.value)} />
             </div>
             <div className="lab-field">
               <label htmlFor="ord-patient" className="lab-label">Paciente *</label>
@@ -232,7 +266,7 @@ function NewOrderModal({ labs, onClose }: { labs: Lab[]; onClose: () => void }) 
             </div>
             <div className="lab-field">
               <label htmlFor="ord-labcost" className="lab-label">Costo laboratorio (CLP)</label>
-              <input id="ord-labcost" name="lab_cost" type="number" min="0" step="1" className="lab-input" defaultValue={0} />
+              <input id="ord-labcost" name="lab_cost" type="number" min="0" step="1" className="lab-input" value={cost} onChange={(e) => setCost(e.target.value)} />
             </div>
             <div className="lab-field">
               <label htmlFor="ord-charged" className="lab-label">Cobro al paciente (CLP)</label>
@@ -768,11 +802,13 @@ export function LaboratorioClient({
   labs = [],
   orders = [],
   billingSummaries = [],
+  labPrices = [],
   overdueCount = 0,
 }: {
   labs?: Lab[];
   orders?: LabOrder[];
   billingSummaries?: LabBillingSummary[];
+  labPrices?: LabPrice[];
   overdueCount?: number;
 }) {
   const router = useRouter();
@@ -982,6 +1018,7 @@ export function LaboratorioClient({
                   {lab.contact && <p className="lab-lab-meta">👤 {lab.contact}</p>}
                   {lab.phone && <p className="lab-lab-meta">📱 {lab.phone}</p>}
                   {lab.email && <p className="lab-lab-meta">✉️ {lab.email}</p>}
+                  <ListaPrecios labId={lab.id} prices={labPrices.filter((p) => p.lab_id === lab.id)} />
                 </div>
               </div>
             ))
@@ -991,7 +1028,7 @@ export function LaboratorioClient({
 
       {/* ── Modales ───────────────────────────────────────────────── */}
       {modal === "newLab" && <NewLabModal onClose={closeModal} />}
-      {modal === "newOrder" && <NewOrderModal labs={safeLabs} onClose={closeModal} />}
+      {modal === "newOrder" && <NewOrderModal labs={safeLabs} prices={labPrices} onClose={closeModal} />}
       {modal === "status" && statusTarget && (
         <StatusModal order={statusTarget} onClose={closeModal} />
       )}
@@ -1113,6 +1150,7 @@ export function LaboratorioClient({
         .lab-labs-list { display: flex; flex-direction: column; gap: 0.625rem; }
         .lab-lab-card { display: flex; align-items: flex-start; gap: 0.875rem; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.75rem; padding: 0.875rem 1rem; }
         .lab-lab-icon { width: 36px; height: 36px; background: hsl(196 80% 38% / 0.1); border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; color: hsl(196 80% 35%); flex-shrink: 0; }
+        .lab-lab-info { flex: 1; min-width: 0; }
         .lab-lab-name { font-size: 0.9375rem; font-weight: 600; color: hsl(var(--foreground)); }
         .lab-lab-meta { font-size: 0.8125rem; color: hsl(var(--muted-foreground)); margin-top: 0.125rem; }
 

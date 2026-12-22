@@ -4,8 +4,9 @@ import {
   getLabs,
   getLabOrders,
   getLabBillingSummary,
+  getLabPrices,
 } from "@/app/actions/laboratorio";
-import type { Lab, LabOrder, LabBillingSummary } from "@/app/actions/laboratorio";
+import type { Lab, LabOrder, LabBillingSummary, LabPrice } from "@/app/actions/laboratorio";
 import { LaboratorioClient } from "./LaboratorioClient";
 
 export const metadata: Metadata = {
@@ -16,17 +17,20 @@ export default async function LaboratorioPage() {
   let labs: Lab[] = [];
   let orders: LabOrder[] = [];
   let billingSummaries: LabBillingSummary[] = [];
+  let labPrices: LabPrice[] = [];
 
   try {
     const results = await Promise.allSettled([
       getLabs(false), // obtener laboratorios (activos e inactivos)
       getLabOrders(),
       getLabBillingSummary(),
+      getLabPrices(false),
     ]);
 
     if (results[0].status === "fulfilled") labs = results[0].value ?? [];
     if (results[1].status === "fulfilled") orders = results[1].value ?? [];
     if (results[2].status === "fulfilled") billingSummaries = results[2].value ?? [];
+    if (results[3].status === "fulfilled") labPrices = results[3].value ?? [];
   } catch (err) {
     console.error("Error loading /laboratorio data:", err);
   }
@@ -50,6 +54,7 @@ export default async function LaboratorioPage() {
       <LaboratorioClient
         labs={labs}
         orders={orders}
+        labPrices={labPrices}
         billingSummaries={billingSummaries}
         overdueCount={overdueCount}
       />
