@@ -7,6 +7,7 @@ import { computeDentistPay, computeClinicProfit, type PayMode } from "@/lib/dent
 import type { Appointment, TreatmentItem, TreatmentCategory } from "@/app/actions/atenciones";
 import type { Dentist } from "@/app/actions/dentistas";
 import type { Patient } from "@/app/actions/pacientes";
+import type { Lab, LabPrice, LabOrderRef } from "@/app/actions/laboratorio";
 import { CATEGORIES } from "./categories";
 import { TreatmentPicker } from "./TreatmentPicker";
 import { PatientPicker } from "./PatientPicker";
@@ -42,6 +43,9 @@ export function NuevaAtencionModal({
   dentists,
   patients,
   treatments,
+  labs = [],
+  labPrices = [],
+  labOrder = null,
   error,
   isPending,
   onSubmit,
@@ -52,6 +56,10 @@ export function NuevaAtencionModal({
   dentists: Dentist[];
   patients: Patient[];
   treatments: TreatmentItem[];
+  labs?: Lab[];
+  labPrices?: LabPrice[];
+  /** Orden de laboratorio de la atención que se edita */
+  labOrder?: LabOrderRef | null;
   error: string | null;
   isPending: boolean;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
@@ -101,6 +109,15 @@ export function NuevaAtencionModal({
   // General / Ortodoncia / Estética: por defecto el paciente paga todo en la visita
   const [payAll, setPayAll] = useState(true);
   const [labCost, setLabCost] = useState(editing ? String(editing.lab_cost) : "0");
+  // Laboratorio de la prótesis: Loreto por defecto; en edición, el de su orden.
+  const defaultLabId = labs.find((l) => /loret/i.test(l.name))?.id ?? "";
+  const startLabId = labOrder?.lab_id ?? defaultLabId;
+  const [labId, setLabId] = useState(startLabId);
+  const [labPriceId, setLabPriceId] = useState(
+    labPrices.find(
+      (p) => p.lab_id === labOrder?.lab_id && `${p.group_name}: ${p.name}` === labOrder?.description
+    )?.id ?? ""
+  );
   const [suppliesCost, setSuppliesCost] = useState(editing ? String(editing.supplies_cost) : "0");
   const [crownQty, setCrownQty] = useState(startCrownQty);
   // Prótesis: cuántas del mismo tipo en la misma atención (ej. superior + inferior = 2)
@@ -123,6 +140,10 @@ export function NuevaAtencionModal({
 
   const dentist = activeDentists.find((d) => d.id === dentistId);
   const isImplant = category === "implant";
+  /** Trabajos del laboratorio elegido (vacío si ese laboratorio no tiene lista de precios) */
+  const labList = labPrices.filter((p) => p.lab_id === labId);
+  const labWork = labList.find((p) => p.id === labPriceId);
+  const labGroups = [...new Set(labList.map((p) => p.group_name))];
   // En implantes el costo de laboratorio = coronas × valor corona
   const effectiveLab = isImplant ? crownQty * num(crownUnit) : num(labCost);
 
@@ -140,6 +161,8 @@ export function NuevaAtencionModal({
     setCart([]);
     setTreatmentId("");
     setLabCost("0");
+    setLabId(startLabId);
+    setLabPriceId("");
     setSuppliesCost("0");
     setCrownQty(1);
     setProsQty(1);
@@ -164,7 +187,34 @@ export function NuevaAtencionModal({
     setTreatmentId(t.id);
     setDescription(qty > 1 ? `${qty} × ${t.name}` : t.name);
     setAmount(String(t.default_price * qty));
-    setLabCost(String(t.lab_cost * qty));
+    // Con lista de precios manda el trabajo elegido; si no, el costo del catálogo
+    if (labList.length === 0) setLabCost(String(t.lab_cost * qty));
+    else setLabCost(String((labWork?.price ?? 0) * qty));
+  }
+
+  function changeLab(id: string) {
+    setLabId(id);
+    setLabPriceId("");
+    if (editing && id === startLabId) {
+      setLabCost(String(editing.lab_cost));
+      return;
+    }
+    if (labPrices.some((p) => p.lab_id === id)) {
+      setLabCost("0");
+      return;
+    }
+    const t = prosthesisItems.find((x) => x.id === treatmentId);
+    if (t) setLabCost(String(t.lab_cost * prosQty));
+  }
+
+  function changeLabWork(id: string) {
+    setLabPriceId(id);
+    const p = labList.find((x) => x.id === id);
+    if (!p && editing && labId === startLabId) {
+      setLabCost(String(editing.lab_cost));
+      return;
+    }
+    setLabCost(String((p?.price ?? 0) * prosQty));
   }
 
   /** Cambia la cantidad de prótesis: multiplica valor, laboratorio y el abono sugerido. */
@@ -176,6 +226,7 @@ export function NuevaAtencionModal({
     setProsQty(q);
     const t = prosthesisItems.find((x) => x.id === treatmentId);
     if (t) pickProsthesis(t, q);
+    else if (labWork) setLabCost(String(labWork.price * q));
   }
 
   function pickFromSelect(items: TreatmentItem[], id: string) {
@@ -264,6 +315,10 @@ export function NuevaAtencionModal({
           <input type="hidden" name="supplies_cost" value={calc.sup} />
           {isImplant && <input type="hidden" name="crown_qty" value={crownQty} />}
           {category === "prosthesis" && <input type="hidden" name="crown_qty" value={prosQty} />}
+          {category === "prosthesis" && <input type="hidden" name="lab_id" value={labId} />}
+          {category === "prosthesis" && labWork && (
+            <input type="hidden" name="lab_work" value={`${labWork.group_name}: ${labWork.name}`} />
+          )}
           <input type="hidden" name="dentist_pay_mode" value={dentist ? payMode : ""} />
           {dentist && payMode === "commission" && (
             <input type="hidden" name="dentist_pct" value={Number(pct) || 0} />
@@ -447,9 +502,11 @@ export function NuevaAtencionModal({
                     >
                       <p className="font-semibold text-foreground text-xs">{EXT_LABEL[t.extension ?? ""] ?? t.name}</p>
                       <p className="text-sm font-bold text-foreground mt-0.5">{formatCLP(t.default_price)}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        Lab: {t.lab_cost > 0 ? formatCLP(t.lab_cost) : "por confirmar"}
-                      </p>
+                      {labList.length === 0 && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Lab: {t.lab_cost > 0 ? formatCLP(t.lab_cost) : "por confirmar"}
+                        </p>
+                      )}
                     </button>
                   ))}
               </div>
@@ -478,12 +535,61 @@ export function NuevaAtencionModal({
                 <span className="text-[11px] text-muted-foreground">
                   {prosQty > 1
                     ? selectedProsthesis
-                      ? `${prosQty} × ${formatCLP(selectedProsthesis.default_price)} = ${formatCLP(selectedProsthesis.default_price * prosQty)} · Lab ${formatCLP(selectedProsthesis.lab_cost * prosQty)}`
+                      ? `${prosQty} × ${formatCLP(selectedProsthesis.default_price)} = ${formatCLP(selectedProsthesis.default_price * prosQty)} · Lab ${formatCLP(num(labCost))}`
                       : "Elige el tipo de prótesis"
                     : "Ej: superior + inferior = 2"}
                 </span>
               </div>
-              {selectedProsthesis && selectedProsthesis.lab_cost === 0 && (
+              {labs.length > 0 && (
+                <div className="grid sm:grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label htmlFor="at-lab" className={labelCls}>Laboratorio</label>
+                    <select
+                      id="at-lab"
+                      value={labId}
+                      onChange={(e) => changeLab(e.target.value)}
+                      disabled={labOrder?.lab_paid}
+                      className={inputCls}
+                    >
+                      {!labs.some((l) => l.id === startLabId) && <option value={startLabId}>El habitual</option>}
+                      {labs.map((l) => (
+                        <option key={l.id} value={l.id}>{l.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {labList.length > 0 && (
+                    <div>
+                      <label htmlFor="at-lab-work" className={labelCls}>Trabajo que se le pide *</label>
+                      <select
+                        id="at-lab-work"
+                        required={!isEdit || labId !== startLabId}
+                        value={labPriceId}
+                        onChange={(e) => changeLabWork(e.target.value)}
+                        className={inputCls}
+                      >
+                        <option value="">
+                          {isEdit && labId === startLabId ? "Dejar el costo actual" : "Seleccionar..."}
+                        </option>
+                        {labGroups.map((g) => (
+                          <optgroup key={g} label={g}>
+                            {labList.filter((p) => p.group_name === g).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} · {p.price_from ? "desde " : ""}{formatCLP(p.price)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+              {labWork?.price_from && (
+                <p className="text-xs text-amber-600">
+                  Este precio es &quot;desde&quot;: si el laboratorio cobra más, corrige el costo abajo.
+                </p>
+              )}
+              {labList.length === 0 && selectedProsthesis && selectedProsthesis.lab_cost === 0 && (
                 <p className="text-xs text-amber-600">
                   Esta prótesis no tiene costo de laboratorio cargado: escríbelo abajo.
                 </p>

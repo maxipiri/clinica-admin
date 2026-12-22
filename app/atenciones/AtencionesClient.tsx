@@ -38,6 +38,7 @@ import type {
 } from "@/app/actions/atenciones";
 import type { Dentist } from "@/app/actions/dentistas";
 import type { Patient } from "@/app/actions/pacientes";
+import type { Lab, LabPrice, LabOrderRef } from "@/app/actions/laboratorio";
 import { NuevaAtencionModal } from "./NuevaAtencionModal";
 import { CATEGORIES, CATEGORY_BADGE, GENERAL_CATEGORY, PAYMENT_METHOD_LABEL } from "./categories";
 import { CARD_FEE_LABEL } from "@/lib/card-fee";
@@ -120,11 +121,17 @@ export function AtencionesClient({
   dentists = [],
   patients = [],
   treatments = [],
+  labs = [],
+  labPrices = [],
+  labOrderRefs = [],
 }: {
   appointments?: Appointment[];
   dentists?: Dentist[];
   patients?: Patient[];
   treatments?: TreatmentItem[];
+  labs?: Lab[];
+  labPrices?: LabPrice[];
+  labOrderRefs?: LabOrderRef[];
 }) {
   const router = useRouter();
   const safeAppointments = appointments ?? [];
@@ -755,6 +762,13 @@ export function AtencionesClient({
           dentists={safeDentists}
           patients={safePatients}
           treatments={safeTreatments}
+          labs={labs}
+          labPrices={labPrices}
+          labOrder={
+            modal.mode === "edit"
+              ? labOrderRefs.find((o) => o.id === modal.appt.lab_order_id) ?? null
+              : null
+          }
           error={error}
           isPending={isPending}
           onSubmit={handleSave}
