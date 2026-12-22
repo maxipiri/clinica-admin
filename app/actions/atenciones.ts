@@ -111,6 +111,9 @@ const appointmentSchema = z.object({
   payment_method: z.enum(["cash", "transfer", "debit", "credit", "other"]).optional().or(z.literal("")),
   category: z.enum(["general", "prosthesis", "implant", "orthodontics", "endodontics", "aesthetics"]).default("general"),
   crown_qty: z.coerce.number().int().min(0).optional(),
+  /** Laboratorio elegido (vacío = el habitual) y trabajo de su lista de precios */
+  lab_id: z.string().uuid("Laboratorio inválido").optional().or(z.literal("")),
+  lab_work: z.string().max(200).optional(),
   lab_cost: z.coerce.number().int().min(0, "Costo laboratorio inválido").default(0),
   supplies_cost: z.coerce.number().int().min(0, "Costo insumos inválido").default(0),
   dentist_pay_mode: z.enum(["commission", "fixed"]).optional().or(z.literal("")),
@@ -294,6 +297,8 @@ async function syncLabOrder(
     patient_id: string;
     dentist_id: string;
     treatment_id: string | null;
+    lab_id?: string | null;
+    lab_work?: string | null;
   }
 ) {
   try {
@@ -329,16 +334,20 @@ async function syncLabOrder(
       lab_cost: appt.lab_cost,
       charged_to_patient: appt.amount,
       billing_month: `${appt.date.slice(0, 7)}-01`,
+      ...(appt.lab_work ? { description: appt.lab_work } : {}),
     };
 
     if (appt.lab_order_id) {
-      await supabase.from("lab_orders").update(fields).eq("id", appt.lab_order_id);
+      await supabase
+        .from("lab_orders")
+        .update(appt.lab_id ? { ...fields, lab_id: appt.lab_id } : fields)
+        .eq("id", appt.lab_order_id);
       return;
     }
 
-    // Laboratorio: el del catálogo; si no, Ovident (implantes) o Loreto (prótesis)
-    let lab_id: string | null = null;
-    if (appt.treatment_id) {
+    // Laboratorio: el elegido; si no, el del catálogo; si no, Ovident (implantes) o Loreto (prótesis)
+    let lab_id: string | null = appt.lab_id || null;
+    if (!lab_id && appt.treatment_id) {
       const { data: t } = await supabase
         .from("treatments_catalog")
         .select("lab_id")
@@ -509,6 +518,8 @@ export async function createAppointment(
         patient_id: d.patient_id,
         dentist_id: d.dentist_id,
         treatment_id: item.treatment_id || null,
+        lab_id: d.lab_id || null,
+        lab_work: d.lab_work?.trim() || null,
       });
     }
 
@@ -662,6 +673,8 @@ export async function updateAppointment(
       patient_id: parsed.data.patient_id,
       dentist_id: parsed.data.dentist_id,
       treatment_id: parsed.data.treatment_id || null,
+      lab_id: parsed.data.lab_id || null,
+      lab_work: parsed.data.lab_work?.trim() || null,
     });
 
     revalidatePath("/atenciones");
