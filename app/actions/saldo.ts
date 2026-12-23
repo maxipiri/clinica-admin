@@ -113,7 +113,7 @@ export async function getBankStatus(): Promise<BankStatus> {
     const cardFrom = new Date(Date.UTC(by, bm - 1, bd - 5)).toISOString().slice(0, 10);
     const { data: movData, error: movErr } = await supabase
       .from("cash_movements")
-      .select("id, date, type, amount, payment_method, description, created_at")
+      .select("id, date, type, amount, payment_method, description, created_at, recurring_expense_id")
       .is("voided_at", null)
       .or(`created_at.gt.${since},and(type.eq.income,payment_method.in.(debit,credit),date.gte.${cardFrom})`)
       .order("created_at", { ascending: false })
@@ -127,6 +127,7 @@ export async function getBankStatus(): Promise<BankStatus> {
       payment_method: string;
       description: string;
       created_at: string;
+      recurring_expense_id: string | null;
     }[];
 
     const ms = (t: string) => Date.parse(t);
@@ -173,8 +174,9 @@ export async function getBankStatus(): Promise<BankStatus> {
       } else {
         const counts = isCash ? afterCash(m.created_at) : afterBank(m.created_at);
         if (!counts) continue;
-        // Transferencia recibida antes del saldo pero anotada después: ya venía en ese saldo
-        if (!isCash && m.type === "income" && m.date < base.date) continue;
+        // Pasó por la cuenta antes del saldo, pero se anotó después: ya venía en ese saldo.
+        // (Los gastos fijos se cargan con fecha 1 aunque se paguen otro día, así que esos sí cuentan.)
+        if (!isCash && !m.recurring_expense_id && m.date < base.date) continue;
       }
       const sign = m.type === "income" ? 1 : -1;
       if (isCash) {
