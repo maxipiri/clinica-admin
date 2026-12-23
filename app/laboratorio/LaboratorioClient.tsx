@@ -21,6 +21,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { formatCLP } from "@/lib/utils";
+import { CUOTA_LABEL } from "@/lib/cuotas";
 import { CATEGORIES, CATEGORY_COLOR } from "@/app/atenciones/categories";
 import type { TreatmentCategory } from "@/app/actions/atenciones";
 import {
@@ -309,6 +310,10 @@ function StepModal({ order, onClose }: { order: LabOrder; onClose: () => void })
   const router = useRouter();
   const step = steps.find((st) => st.key === stepKey)!;
   const needsNote = stepKey === "reenvio" || stepKey === "recepcion";
+  // Lo que conviene cobrarle al paciente en este paso
+  const cobro = order.cobro;
+  const cobrarSaldo = !!cobro && (stepKey === "terminada" || stepKey === "instalada");
+  const cobrarCuota = !!cobro?.cuota && cobro.cuota !== CUOTA_LABEL.instalar && stepKey === "prueba_enfilado";
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -366,6 +371,19 @@ function StepModal({ order, onClose }: { order: LabOrder; onClose: () => void })
               </button>
             ))}
           </div>
+          {cobro && (cobrarSaldo || cobrarCuota) && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+              {cobrarSaldo ? (
+                <>
+                  {order.patient_name} todavía debe <b>{formatCLP(cobro.saldo)}</b>. Cóbraselos antes de instalar.
+                </>
+              ) : (
+                <>
+                  A {order.patient_name} le toca pagar <b>{formatCLP(cobro.falta)}</b> en esta prueba.
+                </>
+              )}
+            </p>
+          )}
           <div className="lab-field">
             <label htmlFor="step-date" className="lab-label">
               Fecha en que {step.direction === "sent" ? "se envió" : step.direction === "received" ? "llegó" : "se instaló"}
@@ -591,6 +609,14 @@ function OrderCard({
               <AlertTriangle className="w-3 h-3" /> Atrasada
             </span>
           )}
+          {order.days_in_lab !== null && (
+            <span className="text-xs font-semibold text-muted-foreground">
+              {order.days_in_lab === 0 ? "Se envió hoy" : `Hace ${order.days_in_lab} ${order.days_in_lab === 1 ? "día" : "días"} en el laboratorio`}
+            </span>
+          )}
+          {order.status === "draft" && order.days_total >= 7 && (
+            <span className="text-xs font-semibold text-amber-700">Sin enviar hace {order.days_total} días</span>
+          )}
         </div>
         <div className="lab-order-actions">
           {!["installed","cancelled"].includes(order.status) && (
@@ -655,6 +681,13 @@ function OrderCard({
       <div className="lab-order-costs">
         <span>Costo lab: <strong>{formatCLP(order.lab_cost)}</strong></span>
         <span>Cobro pac.: <strong>{formatCLP(order.charged_to_patient)}</strong></span>
+        {order.cobro && (
+          <span className={order.cobro.ahora ? "text-rose-600 font-semibold" : ""}>
+            {order.cobro.cuota
+              ? `${order.cobro.ahora ? "Cobrar ahora" : "Próxima cuota"}: ${formatCLP(order.cobro.falta)}`
+              : `Debe: ${formatCLP(order.cobro.saldo)}`}
+          </span>
+        )}
         {order.billing_month && (
           <span>
             Fact.: {formatMonth(order.billing_month)}
