@@ -64,7 +64,7 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
     .map((m, i) => {
       const s = sums[i];
       const entradas = s.paid + s.other_income;
-      const salidas = s.card_fees + s.dentists + s.lab + s.supplies + s.expenses;
+      const salidas = s.card_fees + s.dentists - s.dentist_discounts + s.lab + s.supplies + s.expenses;
       return { m, entradas, salidas, ganancia: s.clinic_keeps };
     })
     // Se omiten los meses del principio sin datos (antes de usar la plataforma)
@@ -90,7 +90,7 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
     .sort((a, b) => b.value - a.value);
 
   const entradasMes = sel.paid + sel.other_income;
-  const salidasMes = sel.card_fees + sel.dentists + sel.lab + sel.supplies + sel.expenses;
+  const salidasMes = sel.card_fees + sel.dentists - sel.dentist_discounts + sel.lab + sel.supplies + sel.expenses;
 
   return (
     <div className="space-y-5">
