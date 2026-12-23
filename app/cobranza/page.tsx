@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HandCoins } from "lucide-react";
+import { proximaCuota } from "@/lib/cuotas";
 import { getAppointments } from "@/app/actions/atenciones";
 import { formatCLP, cn } from "@/lib/utils";
 import { RecordatorioWhatsApp } from "./RecordatorioWhatsApp";
@@ -34,6 +35,7 @@ export default async function CobranzaPage() {
       phone: string | null;
       balance: number;
       items: { description: string; balance: number }[];
+      cuotas: string[]; // próxima cuota de cada prótesis
       lastActivity: string; // último abono o, si no hay, fecha de la atención
     }
   >();
@@ -46,10 +48,13 @@ export default async function CobranzaPage() {
       phone: a.patient_phone ?? null,
       balance: 0,
       items: [],
+      cuotas: [],
       lastActivity: lastPay,
     };
     entry.balance += balance;
     entry.items.push({ description: a.description, balance });
+    const cuota = proximaCuota(a.payment_plan, a.paid_amount);
+    if (cuota) entry.cuotas.push(`Próxima cuota: ${formatCLP(cuota.falta)}, ${cuota.label.toLowerCase()}`);
     if (lastPay > entry.lastActivity) entry.lastActivity = lastPay;
     byPatient.set(a.patient_id, entry);
   }
@@ -96,6 +101,9 @@ export default async function CobranzaPage() {
                     {r.name}
                   </Link>
                   <p className="text-xs text-muted-foreground">{r.items.map((i) => i.description).join(" · ")}</p>
+                  {r.cuotas.map((c, i) => (
+                    <p key={i} className="text-xs text-foreground">{c}</p>
+                  ))}
                   <p
                     className={cn(
                       "text-xs font-semibold",
