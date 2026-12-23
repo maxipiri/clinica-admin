@@ -2,6 +2,8 @@
 
 import { getClinicId } from "@/lib/supabase/clinic";
 import type { TreatmentCategory } from "@/app/actions/atenciones";
+import { leerPlan, proximaCuota } from "@/lib/cuotas";
+import { atrasoLab } from "@/lib/lab-atraso";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -56,6 +58,11 @@ export type LabOrder = {
   voided_at: string | null;
   created_at: string;
   is_overdue: boolean;
+  /** Días desde el primer envío y, si está allá ahora, días desde el último envío */
+  days_total: number;
+  days_in_lab: number | null;
+  /** Lo que el paciente debe de esta prótesis (null si está pagada o no hay atención) */
+  cobro: { saldo: number; cuota: string | null; falta: number; ahora: boolean } | null;
   /** Tipo de tratamiento (define el color de la tarjeta) */
   category: TreatmentCategory;
   /** Historial de cambios de estado (más antiguo primero) */
@@ -284,20 +291,26 @@ export async function createLabPrice(data: {
 }
 
 /** Laboratorio y trabajo de cada orden (para editar la atención con sus datos reales). */
-export type LabOrderRef = { id: string; lab_id: string; description: string | null; lab_paid: boolean };
+export type LabOrderRef = { id: string; lab_id: string; description: string | null; lab_paid: boolean; stages: string[] };
 export async function getLabOrderRefs(): Promise<LabOrderRef[]> {
   try {
     const { supabase } = await getClinicId();
     const { data, error } = await supabase
       .from("lab_orders")
-      .select("id, lab_id, description, lab_paid")
+      .select("id, lab_id, description, lab_paid, lab_order_events(stage)")
       .is("voided_at", null)
       .order("created_at", { ascending: false });
     if (error) {
       console.warn("getLabOrderRefs warning:", error.message);
       return [];
     }
-    return data ?? [];
+    return ((data ?? []) as any[]).map((o) => ({
+      id: o.id,
+      lab_id: o.lab_id,
+      description: o.description,
+      lab_paid: o.lab_paid,
+      stages: ((o.lab_order_events ?? []) as any[]).map((e) => e.stage).filter(Boolean),
+    }));
   } catch (err) {
     console.warn("getLabOrderRefs error:", err);
     return [];
@@ -362,34 +375,49 @@ export async function getLabOrders(filters?: {
     // Categoría de cada orden: la de la atención que la creó (si existe)
     const ids = (data ?? []).map((o: any) => o.id);
     const catByOrder = new Map<string, TreatmentCategory>();
+    const apptByOrder = new Map<string, any>();
     if (ids.length > 0) {
-      const { data: appts } = await supabase
+      const { data: appts, error: apptsErr } = await supabase
         .from("appointments_work")
-        .select("lab_order_id, category")
+        .select("lab_order_id, category, amount, paid_amount, lab_cost, payment_plan, voided_at")
         .in("lab_order_id", ids);
+      if (apptsErr) throw new Error(apptsErr.message);
       for (const a of (appts ?? []) as any[]) {
         if (a.lab_order_id && a.category) catByOrder.set(a.lab_order_id, a.category);
+        if (!a.voided_at) apptByOrder.set(a.lab_order_id, a);
       }
     }
 
     const today = todayCL();
-    return (data ?? []).map((o: any) => ({
+    return (data ?? []).map((o: any) => {
+      const events = ((o.lab_order_events ?? []) as LabOrderEvent[]).sort(
+        (a, b) =>
+          (a.event_date ?? a.created_at.slice(0, 10)).localeCompare(b.event_date ?? b.created_at.slice(0, 10)) ||
+          a.created_at.localeCompare(b.created_at)
+      );
+      const appt = apptByOrder.get(o.id);
+      const saldo = appt ? appt.amount - appt.paid_amount : 0;
+      const cuota = appt
+        ? proximaCuota(
+            leerPlan(appt.payment_plan, appt.amount, appt.lab_cost ?? 0),
+            appt.paid_amount,
+            events.map((e) => e.stage ?? "")
+          )
+        : null;
+      return {
       ...o,
       category: catByOrder.get(o.id) ?? guessCategory(o.work_type),
       lab_name: o.labs?.name ?? null,
       labs: undefined,
-      events: ((o.lab_order_events ?? []) as LabOrderEvent[]).sort(
-        (a, b) =>
-          (a.event_date ?? a.created_at.slice(0, 10)).localeCompare(b.event_date ?? b.created_at.slice(0, 10)) ||
-          a.created_at.localeCompare(b.created_at)
-      ),
+      events,
       lab_order_events: undefined,
-      is_overdue:
-        !o.lab_paid &&
-        o.due_date &&
-        o.due_date < today &&
-        !["installed", "cancelled"].includes(o.status),
-    }));
+      ...atrasoLab(o, events, today),
+      cobro:
+        saldo > 0
+          ? { saldo, cuota: cuota?.label ?? null, falta: cuota?.falta ?? saldo, ahora: cuota?.ahora ?? false }
+          : null,
+      };
+    });
   } catch (err) {
     console.warn("getLabOrders error:", err);
     throw err;

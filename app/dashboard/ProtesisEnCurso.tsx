@@ -21,6 +21,8 @@ export type ProtesisItem = {
   labPaid: boolean;
   /** Tiene orden en Laboratorio */
   hasOrder: boolean;
+  /** Cuota que sigue (null si no se han armado) */
+  cuota: { label: string; falta: number; ahora: boolean } | null;
 };
 
 function fecha(iso: string) {
@@ -81,6 +83,16 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
                         </>
                       )}
                     </p>
+                    {i.cuota ? (
+                      <p className={cn("text-xs font-semibold", i.cuota.ahora ? "text-rose-600" : "text-foreground")}>
+                        {i.cuota.ahora ? "Cóbrale ahora" : "Próxima cuota"}: <Monto k="protesis" value={i.cuota.falta} />,{" "}
+                        {i.cuota.label.toLowerCase()}
+                      </p>
+                    ) : (
+                      <Link href="/atenciones" className="text-xs text-primary font-semibold hover:underline">
+                        Sin cuotas: ármalas en Atenciones
+                      </Link>
+                    )}
                     <p className="text-xs text-muted-foreground">
                       Al terminarla: entran <Monto k="protesis" value={i.amount - i.paid} /> y salen{" "}
                       <Monto k="protesis" value={i.dentistPay} /> de {i.dentist}

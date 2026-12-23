@@ -8,6 +8,7 @@ import type { Appointment, TreatmentItem, TreatmentCategory } from "@/app/action
 import type { Dentist } from "@/app/actions/dentistas";
 import type { Patient } from "@/app/actions/pacientes";
 import type { Lab, LabPrice, LabOrderRef } from "@/app/actions/laboratorio";
+import { CUOTA_LABEL, planSugerido, type Cuota } from "@/lib/cuotas";
 import { CATEGORIES } from "./categories";
 import { TreatmentPicker } from "./TreatmentPicker";
 import { PatientPicker } from "./PatientPicker";
@@ -17,9 +18,6 @@ let cartSeq = 0;
 
 /** Valor por defecto de cada corona sobre implante (costo laboratorio). */
 const CORONA_DEFAULT = 100000;
-/** Abono inicial por defecto en prótesis. */
-const ABONO_INICIAL_PROTESIS = 100000;
-
 const MATERIALES = [
   { key: "acrilica", label: "Acrílica" },
   { key: "flexible", label: "Flexible (Valplast)" },
@@ -102,9 +100,16 @@ export function NuevaAtencionModal({
   const [amount, setAmount] = useState(
     editing ? String(editing.amount) : startCategory === "implant" && implantItem ? String(implantItem.default_price) : ""
   );
-  const [paid, setPaid] = useState(
-    startCategory === "prosthesis" ? String(ABONO_INICIAL_PROTESIS) : "0"
-  );
+  const [paid, setPaid] = useState("0");
+  // Prótesis: el abono inicial sigue a la primera cuota hasta que se escribe otro monto
+  const [paidTouched, setPaidTouched] = useState(false);
+  // Cuotas escritas a mano (al partir y en la prueba); null = las sugeridas
+  const [cuotasManual, setCuotasManual] = useState<{ primera: string; segunda: string } | null>(() => {
+    const p = editing?.payment_plan;
+    if (!p) return null;
+    const de = (e: Cuota["etapa"]) => String(p.find((c) => c.etapa === e)?.amount ?? 0);
+    return { primera: de("inicio"), segunda: de("enfilado") };
+  });
   const [payMethod, setPayMethod] = useState("");
   // General / Ortodoncia / Estética: por defecto el paciente paga todo en la visita
   const [payAll, setPayAll] = useState(true);
@@ -167,7 +172,9 @@ export function NuevaAtencionModal({
     setCrownQty(1);
     setProsQty(1);
     setCrownUnit(String(CORONA_DEFAULT));
-    if (!isEdit) setPaid(c === "prosthesis" ? String(ABONO_INICIAL_PROTESIS) : "0");
+    if (!isEdit) setPaid("0");
+    setPaidTouched(false);
+    setCuotasManual(null);
     setPayAll(true);
     if (c === "implant") {
       if (implantItem) {
@@ -217,12 +224,10 @@ export function NuevaAtencionModal({
     setLabCost(String((p?.price ?? 0) * prosQty));
   }
 
-  /** Cambia la cantidad de prótesis: multiplica valor, laboratorio y el abono sugerido. */
+  /** Cambia la cantidad de prótesis: multiplica valor y laboratorio, y vuelve a las cuotas sugeridas. */
   function changeProsQty(next: number) {
     const q = Math.max(1, next);
-    if (!isEdit && num(paid) === ABONO_INICIAL_PROTESIS * prosQty) {
-      setPaid(String(ABONO_INICIAL_PROTESIS * q));
-    }
+    setCuotasManual(null);
     setProsQty(q);
     const t = prosthesisItems.find((x) => x.id === treatmentId);
     if (t) pickProsthesis(t, q);
@@ -263,7 +268,28 @@ export function NuevaAtencionModal({
   const visitTotal = cartMode ? cartTotal : num(amount);
   const fullPayCat =
     !isEdit && (category === "general" || category === "orthodontics" || category === "aesthetics");
-  const paidValue = fullPayCat && payAll ? String(visitTotal) : paid;
+
+  // ─── Cuotas de la prótesis ─────────────────────────────────────────────────
+  const plan = ((): Cuota[] => {
+    if (category !== "prosthesis") return [];
+    const valor = num(amount);
+    if (!cuotasManual) return planSugerido(valor, num(labCost), editing?.paid_amount ?? 0);
+    const primera = Math.min(valor, num(cuotasManual.primera));
+    const segunda = Math.min(valor - primera, num(cuotasManual.segunda));
+    return [
+      { etapa: "inicio" as const, amount: primera },
+      { etapa: "enfilado" as const, amount: segunda },
+      { etapa: "instalar" as const, amount: valor - primera - segunda },
+    ].filter((c) => c.amount > 0);
+  })();
+  const cuotaDe = (e: Cuota["etapa"]) => plan.find((c) => c.etapa === e)?.amount ?? 0;
+
+  const paidValue =
+    fullPayCat && payAll
+      ? String(visitTotal)
+      : category === "prosthesis" && !paidTouched
+      ? String(cuotaDe("inicio"))
+      : paid;
 
   // ─── Cálculo en vivo ───────────────────────────────────────────────────────
   const calc = useMemo(() => {
@@ -730,13 +756,62 @@ export function NuevaAtencionModal({
                   type="number"
                   min="0"
                   step="1"
-                  value={paid}
-                  onChange={(e) => setPaid(e.target.value)}
+                  value={paidValue}
+                  onChange={(e) => {
+                    setPaidTouched(true);
+                    setPaid(e.target.value);
+                  }}
                   className={cn(inputCls, "font-mono")}
                 />
               </div>
             )}
           </div>
+
+          {category === "prosthesis" && num(amount) > 0 && (
+            <fieldset className="rounded-xl border border-border p-3 space-y-2">
+              <legend className="px-1 text-xs font-semibold text-foreground">Cuotas del paciente</legend>
+              <input type="hidden" name="payment_plan" value={JSON.stringify(plan)} />
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label htmlFor="cuota-1" className="block text-[11px] text-muted-foreground mb-1">{CUOTA_LABEL.inicio}</label>
+                  <input
+                    id="cuota-1"
+                    type="number"
+                    min="0"
+                    max={num(amount)}
+                    value={cuotasManual ? cuotasManual.primera : String(cuotaDe("inicio"))}
+                    onChange={(e) => {
+                      const resto = Math.max(0, num(amount) - num(e.target.value));
+                      setCuotasManual({ primera: e.target.value, segunda: String(Math.min(resto, Math.ceil(resto / 2 / 5000) * 5000)) });
+                    }}
+                    className={cn(inputCls, "px-2 font-mono")}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cuota-2" className="block text-[11px] text-muted-foreground mb-1">{CUOTA_LABEL.enfilado}</label>
+                  <input
+                    id="cuota-2"
+                    type="number"
+                    min="0"
+                    max={num(amount)}
+                    value={cuotasManual ? cuotasManual.segunda : String(cuotaDe("enfilado"))}
+                    onChange={(e) => setCuotasManual({ primera: String(cuotaDe("inicio")), segunda: e.target.value })}
+                    className={cn(inputCls, "px-2 font-mono")}
+                  />
+                </div>
+                <div>
+                  <span className="block text-[11px] text-muted-foreground mb-1">{CUOTA_LABEL.instalar}</span>
+                  <p className="px-2 py-2 rounded-lg bg-muted font-mono">{formatCLP(cuotaDe("instalar"))}</p>
+                </div>
+              </div>
+              {!isEdit && num(labCost) > 0 && num(paidValue) < num(labCost) && (
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  El abono no alcanza a pagar el laboratorio ({formatCLP(num(labCost))}). Pide al menos eso antes de mandar el
+                  trabajo.
+                </p>
+              )}
+            </fieldset>
+          )}
 
           {(showLabCost || category !== "general") && (
             <div className="grid grid-cols-2 gap-3">

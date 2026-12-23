@@ -460,6 +460,9 @@ export type Payout = {
   amount: number;
   payment_method: string;
   method_label: string;
+  /** Descuento hecho en ese pago (amount ya viene descontado) */
+  discount: number;
+  discount_note: string | null;
   items: number;
   voided: boolean;
 };
@@ -470,7 +473,7 @@ export async function getPayouts(): Promise<Payout[]> {
     const { supabase } = await getClinicId();
     const { data, error } = await supabase
       .from("dentist_payouts")
-      .select("id, dentist_id, date, amount, payment_method, cash_movement_id, voided_at, dentists(full_name), dentist_payout_items(id)")
+      .select("id, dentist_id, date, amount, payment_method, cash_movement_id, discount, discount_note, voided_at, dentists(full_name), dentist_payout_items(id)")
       .order("date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(60);
@@ -485,6 +488,8 @@ export async function getPayouts(): Promise<Payout[]> {
       method_label: p.cash_movement_id
         ? METHOD_LABEL[p.payment_method] ?? p.payment_method
         : "Pagado antes de usar la plataforma",
+      discount: p.discount ?? 0,
+      discount_note: p.discount_note ?? null,
       items: (p.dentist_payout_items ?? []).length,
       voided: !!p.voided_at,
     }));
@@ -502,6 +507,11 @@ export async function payDentistItems(data: {
   monthStr: string; // YYYY-MM
   income_ids: string[];
   payment_method: string;
+  /** Fecha en que se le pagó (hoy si no viene) */
+  date?: string;
+  /** Descuento (ej: almuerzo): se le paga menos, pero los tratamientos quedan pagados completos */
+  discount?: number;
+  discount_note?: string;
 }): Promise<{ error: string | null; amount?: number }> {
   try {
     if (!data.income_ids?.length) return { error: "Marca al menos un tratamiento para pagar" };
@@ -520,22 +530,30 @@ export async function payDentistItems(data: {
     const chosen = data.income_ids.map((id) => ({ id, line: lines.get(id) }));
     if (chosen.some((c) => !c.line)) return { error: "Hay un tratamiento que no es de este doctor o de este mes" };
     if (chosen.some((c) => c.line!.paid_on)) return { error: "Hay un tratamiento que ya estaba pagado. Recarga la página." };
-    const amount = chosen.reduce((t, c) => t + c.line!.share, 0);
-    if (amount <= 0) return { error: "Lo marcado no tiene monto para el doctor" };
+    const total = chosen.reduce((t, c) => t + c.line!.share, 0);
+    if (total <= 0) return { error: "Lo marcado no tiene monto para el doctor" };
+    const discount = Math.round(data.discount ?? 0);
+    const discount_note = data.discount_note?.trim().slice(0, 200) || null;
+    if (!Number.isFinite(discount) || discount < 0) return { error: "Descuento inválido" };
+    if (discount >= total) return { error: "El descuento tiene que ser menor que lo que se le paga" };
+    if (discount > 0 && !discount_note) return { error: "Escribe el motivo del descuento" };
+    const amount = total - discount;
 
     const { supabase, clinic_id, user_id } = await getClinicId();
     const today = todaySantiago();
+    const payDate = data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : today;
+    if (payDate > today) return { error: "La fecha del pago no puede ser futura" };
 
     const { data: mov, error: movErr } = await supabase
       .from("cash_movements")
       .insert({
         clinic_id,
         created_by: user_id,
-        date: today,
+        date: payDate,
         type: "expense",
         amount,
         payment_method: data.payment_method,
-        description: `Pago honorarios — ${p.dentist_name} (${data.monthStr})`,
+        description: `Pago honorarios — ${p.dentist_name} (${data.monthStr})${discount > 0 ? " · con descuento" : ""}`,
       })
       .select("id")
       .single();
@@ -547,8 +565,10 @@ export async function payDentistItems(data: {
         clinic_id,
         created_by: user_id,
         dentist_id: data.dentist_id,
-        date: today,
+        date: payDate,
         amount,
+        discount,
+        discount_note: discount > 0 ? discount_note : null,
         payment_method: data.payment_method,
         cash_movement_id: mov.id,
       })

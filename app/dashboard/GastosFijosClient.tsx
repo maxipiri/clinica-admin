@@ -10,6 +10,7 @@ import {
   loadRecurringExpenses,
   saveRecurringExpense,
   toggleRecurringExpense,
+  setRecurringPersonal,
   type RecurringExpense,
 } from "@/app/actions/resumen";
 
@@ -123,6 +124,15 @@ export function GastosFijosClient({
                   ) : (
                     <span className="text-amber-600">Falta cargar en {monthName}</span>
                   )}
+                  {" · "}
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => run(() => setRecurringPersonal(i.id, !i.personal, month))}
+                    className="text-primary hover:underline disabled:opacity-50"
+                  >
+                    {i.personal ? "Personal (volver a la clínica)" : "Es personal"}
+                  </button>
                 </p>
               </div>
               <div className="flex items-center gap-1">
