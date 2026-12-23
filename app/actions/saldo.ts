@@ -304,9 +304,15 @@ export async function addBankEntry(data: {
 
     // Al anotar un saldo real, se guarda lo que la app esperaba para mostrar la diferencia
     let expected: number | null = null;
+    let carryCash: number | null = null;
     if (parsed.data.kind === "balance" || parsed.data.kind === "cash") {
       const st = await getBankStatus();
-      if (parsed.data.kind === "balance" && st.base) expected = st.expected;
+      if (parsed.data.kind === "balance" && st.base) {
+        expected = st.expected;
+        // El efectivo se cuenta desde el último saldo si nunca se ha contado aparte:
+        // hay que arrastrarlo, o al anotar el saldo quedaría en $0
+        if (!st.cashBase && st.cash > 0) carryCash = st.cash;
+      }
       if (parsed.data.kind === "cash" && (st.base || st.cashBase)) expected = st.cash;
     }
 
@@ -320,6 +326,19 @@ export async function addBankEntry(data: {
       expected,
     });
     if (error) return { error: error.message };
+    if (carryCash !== null) {
+      const { error: cashErr } = await supabase.from("bank_ledger").insert({
+        clinic_id,
+        created_by: user_id,
+        kind: "cash",
+        amount: carryCash,
+        date: parsed.data.date,
+        note: "Efectivo que ya había al anotar el saldo del banco",
+        expected: null,
+      });
+      if (cashErr)
+        return { error: `El saldo quedó anotado, pero falta el efectivo: anota ${carryCash.toLocaleString("es-CL")} en "Contar efectivo".` };
+    }
     revalidatePath("/dashboard");
     revalidatePath("/caja");
     return { error: null, expected };
