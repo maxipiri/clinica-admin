@@ -88,6 +88,12 @@ export default async function MaquinaPage({ searchParams }: { searchParams: Prom
               )}
             </div>
           </dl>
+          {s.skipped > 0 && (
+            <p className="text-xs text-muted-foreground">
+              No se {s.skipped === 1 ? "cuenta 1 operación" : `cuentan ${s.skipped} operaciones`} de la máquina, porque{" "}
+              {s.skipped === 1 ? "fue anulada, rechazada o en efectivo" : "fueron anuladas, rechazadas o en efectivo"}.
+            </p>
+          )}
 
           {alDia && (
             <p className="flex items-center gap-2 p-4 rounded-xl border border-emerald-300 bg-emerald-50 text-sm font-semibold text-emerald-800">
