@@ -5,6 +5,7 @@ import { cardFee } from "@/lib/card-fee";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { PATIENT_INCOME_CATEGORY } from "@/lib/caja";
+import { leerPlan, type Cuota } from "@/lib/cuotas";
 import {
   computeDentistPay,
   computeClinicProfit,
@@ -81,6 +82,8 @@ export type Appointment = {
   crown_qty: number | null;
   lab_order_id: string | null;
   patient_phone?: string | null;
+  /** Cuotas acordadas (prótesis); null si no se han armado */
+  payment_plan: Cuota[] | null;
   /** Abonos registrados en caja (con fecha) */
   payments: AppointmentPayment[];
   /** Calculados */
@@ -120,7 +123,19 @@ const appointmentSchema = z.object({
   dentist_pay_mode: z.enum(["commission", "fixed"]).optional().or(z.literal("")),
   dentist_pct: z.coerce.number().min(0, "Mínimo 0%").max(100, "Máximo 100%").optional(),
   dentist_fixed: z.coerce.number().int().min(0, "Pago fijo inválido").optional(),
+  /** Cuotas (JSON), solo prótesis */
+  payment_plan: z.string().max(2000).optional(),
 });
+
+/** Cuotas que vienen del formulario, cuadradas con el valor (null si no hay o no es prótesis). */
+function planFromForm(d: { category: string; payment_plan?: string; lab_cost: number }, amount: number): Cuota[] | null {
+  if (d.category !== "prosthesis" || !d.payment_plan) return null;
+  try {
+    return leerPlan(JSON.parse(d.payment_plan), amount, d.lab_cost);
+  } catch {
+    return null;
+  }
+}
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
@@ -167,7 +182,7 @@ export async function getAppointments(filters?: {
       .select(
         `id, date, patient_id, dentist_id, treatment_id, description,
          amount, paid_amount, payment_status, voided_at, created_at,
-         category, lab_cost, supplies_cost, dentist_pay_mode, dentist_pct, dentist_fixed, crown_qty, lab_order_id,
+         category, lab_cost, supplies_cost, dentist_pay_mode, dentist_pct, dentist_fixed, crown_qty, lab_order_id, payment_plan,
          cash_movements(id, date, amount, payment_method, description, voided_at, type),
          patients(full_name, phone),
          dentists(full_name, pay_mode, fixed_fee, commission_pct, commission_base),
@@ -236,6 +251,7 @@ export async function getAppointments(filters?: {
       lab_cost: a.lab_cost ?? 0,
       supplies_cost: a.supplies_cost ?? 0,
       dentist_pct: costs.dentist_pct,
+      payment_plan: leerPlan(a.payment_plan, a.amount, a.lab_cost ?? 0),
       payments,
       cash_movements: undefined,
       effective_pay_mode: effectivePayMode(costs, d),
@@ -514,6 +530,7 @@ export async function createAppointment(
           dentist_pct: d.dentist_pay_mode === "commission" ? d.dentist_pct ?? null : null,
           dentist_fixed: d.dentist_pay_mode === "fixed" ? d.dentist_fixed ?? null : null,
           crown_qty: d.category === "implant" || d.category === "prosthesis" ? d.crown_qty ?? null : null,
+          payment_plan: planFromForm(d, item.amount),
         })
         .select("id")
         .single();
@@ -701,6 +718,7 @@ export async function updateAppointment(
           parsed.data.category === "implant" || parsed.data.category === "prosthesis"
             ? parsed.data.crown_qty ?? null
             : null,
+        payment_plan: planFromForm(parsed.data, amount),
       })
       .eq("id", id);
 
@@ -873,6 +891,35 @@ export async function removeUnregisteredPayment(
     if (updErr) return { error: updErr.message };
     revalidatePath("/atenciones");
     revalidatePath("/pacientes");
+    revalidatePath("/dashboard");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Guarda las cuotas de una prótesis ya registrada. */
+export async function savePaymentPlan(
+  appointment_id: string,
+  plan: Cuota[]
+): Promise<{ error: string | null }> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data: appt, error } = await supabase
+      .from("appointments_work")
+      .select("id, amount, lab_cost, category")
+      .eq("id", appointment_id)
+      .single();
+    if (error || !appt) return { error: "Atención no encontrada" };
+    if (appt.category !== "prosthesis") return { error: "Las cuotas son solo para prótesis" };
+    const clean = leerPlan(plan, appt.amount, appt.lab_cost ?? 0);
+    if (!clean) return { error: "Cuotas inválidas" };
+    const { error: updErr } = await supabase
+      .from("appointments_work")
+      .update({ payment_plan: clean })
+      .eq("id", appointment_id);
+    if (updErr) return { error: updErr.message };
+    revalidatePath("/atenciones");
     revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {

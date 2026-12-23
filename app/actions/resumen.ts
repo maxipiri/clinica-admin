@@ -3,6 +3,7 @@
 import { getClinicId } from "@/lib/supabase/clinic";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { PERSONAL_CATEGORY, isPersonalCategory } from "@/lib/caja";
 import { getAppointments, type TreatmentCategory } from "@/app/actions/atenciones";
 import { cardFeesByDay } from "@/lib/card-fee";
 import { computeDentistPay, completingPaymentId, dentistShareOfPayment } from "@/lib/dentist-pay";
@@ -25,7 +26,9 @@ export type MonthSummary = {
   income_days: { date: string; amount: number }[]; // todo lo que entró, por día
   lab: number; // laboratorio que se factura este mes (Cuentas por pagar)
   supplies: number; // insumos de las atenciones del mes
-  expenses: number; // gastos del mes (fijos y otros), sin laboratorio ni liquidaciones
+  dentist_discounts: number; // descuentos hechos al pagarles a los doctores en el mes
+  expenses: number; // gastos de la clínica (fijos y otros), sin laboratorio, liquidaciones ni retiros
+  withdrawals: number; // retiros personales del dueño (no son gasto de la clínica)
   clinic_keeps: number; // lo que le queda a la clínica
   collected: number; // todo lo que entró a caja en el mes
   pending_from_month: number; // saldo pendiente de las atenciones de este mes
@@ -40,6 +43,7 @@ export type RecurringExpense = {
   amount: number;
   active: boolean;
   loaded: boolean; // ya cargado como egreso en el mes consultado
+  personal: boolean; // es un retiro personal, no un gasto de la clínica
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -61,7 +65,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
 
-    const [appts, movsRes, labPaysRes, settlementsRes, payoutsRes, paysRes, labOrdersRes, openRes] =
+    const [appts, movsRes, labPaysRes, settlementsRes, payoutsRes, paysRes, labOrdersRes, openRes, discRes] =
       await Promise.all([
         // Atenciones hechas en el mes (cuántas, valor e insumos)
         getAppointments({ from: start, to: end }),
@@ -96,10 +100,12 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         supabase.from("lab_orders").select("id, lab_cost").eq("billing_month", start).is("voided_at", null),
         // Saldos pendientes de todas las atenciones
         supabase.from("appointments_work").select("amount, paid_amount, category, lab_order_id").is("voided_at", null),
+        // Descuentos hechos al pagarles a los doctores este mes
+        supabase.from("dentist_payouts").select("discount").is("voided_at", null).gt("discount", 0).gte("date", start).lt("date", end),
       ]);
 
     // Si una consulta falla se avisa: un resultado a medias es peor que ninguno
-    for (const r of [movsRes, labPaysRes, settlementsRes, payoutsRes, paysRes, labOrdersRes, openRes])
+    for (const r of [movsRes, labPaysRes, settlementsRes, payoutsRes, paysRes, labOrdersRes, openRes, discRes])
       if (r.error) throw new Error(r.error.message);
     const { data: movs } = movsRes;
     const { data: labPays } = labPaysRes;
@@ -119,12 +125,18 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     let other_income = 0;
     let card_fees = 0;
     let expenses = 0;
+    let withdrawals = 0;
+    const dentist_discounts = ((discRes.data ?? []) as any[]).reduce((t, d) => t + d.discount, 0);
     const byExpense = new Map<string, number>();
     for (const m of (movs ?? []) as any[]) {
       if (m.type === "income") {
         collected += m.amount;
         if (!m.appointment_id) other_income += m.amount;
       } else if (!excluded.has(m.id)) {
+        if (isPersonalCategory(m.cash_categories?.name)) {
+          withdrawals += m.amount;
+          continue;
+        }
         expenses += m.amount;
         const name = m.cash_categories?.name ?? "Sin categoría";
         byExpense.set(name, (byExpense.get(name) ?? 0) + m.amount);
@@ -238,8 +250,10 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       dentists,
       lab,
       supplies,
+      dentist_discounts,
       expenses,
-      clinic_keeps: paid + other_income - card_fees - dentists - lab - supplies - expenses,
+      withdrawals,
+      clinic_keeps: paid + other_income - card_fees - dentists + dentist_discounts - lab - supplies - expenses,
       collected,
       pending_from_month: appts.reduce((s, a) => s + Math.max(0, a.amount - a.paid_amount), 0),
       pending_all: ((open ?? []) as any[]).reduce((s, a) => s + Math.max(0, a.amount - a.paid_amount), 0),
@@ -262,7 +276,7 @@ export async function getRecurringExpenses(month: string): Promise<RecurringExpe
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
     const [{ data: list, error }, { data: loaded }] = await Promise.all([
-      supabase.from("recurring_expenses").select("id, name, amount, active").order("name"),
+      supabase.from("recurring_expenses").select("id, name, amount, active, cash_categories(name)").order("name"),
       supabase
         .from("cash_movements")
         .select("recurring_expense_id")
@@ -276,7 +290,14 @@ export async function getRecurringExpenses(month: string): Promise<RecurringExpe
       throw new Error(error.message);
     }
     const loadedIds = new Set((loaded ?? []).map((r: any) => r.recurring_expense_id));
-    return (list ?? []).map((r: any) => ({ ...r, loaded: loadedIds.has(r.id) }));
+    return (list ?? []).map((r: any) => ({
+      id: r.id,
+      name: r.name,
+      amount: r.amount,
+      active: r.active,
+      loaded: loadedIds.has(r.id),
+      personal: isPersonalCategory(r.cash_categories?.name),
+    }));
   } catch (err) {
     console.warn("getRecurringExpenses error:", err);
     throw err;
@@ -387,7 +408,7 @@ export async function getExpenseCategories(): Promise<ExpenseCategory[]> {
       .order("name");
     // Laboratorio y comisiones se registran solos desde sus secciones
     return ((data ?? []) as ExpenseCategory[]).filter(
-      (c) => !/laboratorio|remuneraciones|comisiones/i.test(c.name)
+      (c) => !/laboratorio|remuneraciones|comisiones/i.test(c.name) && !isPersonalCategory(c.name)
     );
   } catch {
     return [];
@@ -508,6 +529,78 @@ export async function voidVariableExpense(id: string): Promise<{ error: string |
       .eq("id", id)
       .eq("type", "expense");
     if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+// ─── Retiros personales ──────────────────────────────────────────────────────
+
+type Supa = Awaited<ReturnType<typeof getClinicId>>["supabase"];
+
+async function expenseCategoryId(supabase: Supa, clinic_id: string, name: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("cash_categories")
+    .select("id")
+    .eq("type", "expense")
+    .ilike("name", name)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data) return data.id;
+  const { data: created, error: e2 } = await supabase
+    .from("cash_categories")
+    .insert({ clinic_id, name, type: "expense" })
+    .select("id")
+    .single();
+  if (e2) throw new Error(e2.message);
+  return created.id;
+}
+
+/** Pasa un gasto a retiro personal, o lo devuelve a gasto de la clínica. El monto y la caja no cambian. */
+export async function setExpensePersonal(id: string, personal: boolean): Promise<{ error: string | null }> {
+  try {
+    const { supabase, clinic_id } = await getClinicId();
+    const category_id = await expenseCategoryId(supabase, clinic_id, personal ? PERSONAL_CATEGORY : "Otros egresos");
+    const { error } = await supabase
+      .from("cash_movements")
+      .update({ category_id })
+      .eq("id", id)
+      .eq("type", "expense")
+      .is("voided_at", null);
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Lo mismo para un gasto fijo: cambia el gasto y lo ya cargado en el mes que se está mirando. */
+export async function setRecurringPersonal(
+  id: string,
+  personal: boolean,
+  month: string
+): Promise<{ error: string | null }> {
+  try {
+    monthSchema.parse(month);
+    const { supabase, clinic_id } = await getClinicId();
+    const category_id = await expenseCategoryId(supabase, clinic_id, personal ? PERSONAL_CATEGORY : "Otros egresos");
+    const { error } = await supabase.from("recurring_expenses").update({ category_id }).eq("id", id);
+    if (error) return { error: error.message };
+    const { start, end } = monthRange(month);
+    const { error: e2 } = await supabase
+      .from("cash_movements")
+      .update({ category_id })
+      .eq("recurring_expense_id", id)
+      .is("voided_at", null)
+      .gte("date", start)
+      .lt("date", end);
+    if (e2) return { error: e2.message };
     revalidatePath("/dashboard");
     revalidatePath("/caja");
     return { error: null };
