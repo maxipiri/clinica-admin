@@ -2,13 +2,13 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { HandCoins, PlusCircle } from "lucide-react";
+import { HandCoins, Pencil, PlusCircle } from "lucide-react";
 import { Monto, OjoMonto } from "@/components/MontosPrivados";
 import { usePlegado, BotonPlegar } from "@/components/Plegable";
 import { cn } from "@/lib/utils";
 import { PAYMENT_METHOD_LABEL } from "@/app/atenciones/categories";
 import { PERSONAL_CATEGORY } from "@/lib/caja";
-import { addVariableExpense, setExpensePersonal, type VariableExpense } from "@/app/actions/resumen";
+import { addVariableExpense, setExpenseDetail, setExpensePersonal, type VariableExpense } from "@/app/actions/resumen";
 
 const PCT_KEY = "clinica-admin:sueldo-maxi-pct";
 const inputCls =
@@ -37,6 +37,7 @@ export function SugerenciaSueldo({
   const { collapsed, toggle } = usePlegado("dash-sueldo-maxi");
   const [pct, setPct] = useState(10);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
@@ -115,7 +116,8 @@ export function SugerenciaSueldo({
             <div className="p-3 space-y-2 border-b border-border bg-muted/40">
               <input
                 className={inputCls}
-                placeholder="Para qué (ej: almuerzo, supermercado)"
+                placeholder="En qué se gastó (ej: almuerzo con Mile)"
+                maxLength={255}
                 aria-label="Detalle del retiro"
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -152,7 +154,7 @@ export function SugerenciaSueldo({
               <div className="flex justify-end">
                 <button
                   type="button"
-                  disabled={isPending || !form.amount}
+                  disabled={isPending || !form.amount || !form.description.trim()}
                   onClick={() =>
                     run(
                       () => addVariableExpense({ ...form, amount: Number(form.amount), category: PERSONAL_CATEGORY }),
@@ -172,12 +174,54 @@ export function SugerenciaSueldo({
 
           {(items.length > 0 || fijos > 0) && (
             <div className="divide-y divide-border border-b border-border">
-              {items.map((i) => (
-                <div key={i.id} className="px-4 py-2 flex items-center justify-between gap-2 text-sm">
+              {items.map((i) => editing?.id === i.id ? (
+                <form
+                  key={i.id}
+                  className="px-4 py-2 space-y-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    run(() => setExpenseDetail(i.id, editing.text), () => setEditing(null));
+                  }}
+                >
+                  <label htmlFor={`detalle-${i.id}`} className="block text-xs font-semibold text-foreground">
+                    ¿En qué se gastaron estos <Monto k="maxi" value={i.amount} />?
+                  </label>
+                  <input
+                    id={`detalle-${i.id}`}
+                    autoFocus
+                    maxLength={255}
+                    className={inputCls}
+                    value={editing.text}
+                    onChange={(e) => setEditing({ id: i.id, text: e.target.value })}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditing(null)} className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-accent">
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isPending || !editing.text.trim()}
+                      className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+                    >
+                      Guardar detalle
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div key={i.id} className="px-4 py-2 flex items-start justify-between gap-2 text-sm">
                   <div className="min-w-0">
-                    <p className="truncate text-foreground">{i.description}</p>
+                    <p className="break-words text-foreground">{i.description}</p>
                     <p className="text-xs text-muted-foreground">
-                      {ddmm(i.date)} ·{" "}
+                      {ddmm(i.date)} · {PAYMENT_METHOD_LABEL[i.payment_method] ?? i.payment_method} ·{" "}
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => setEditing({ id: i.id, text: i.description })}
+                        className="text-primary hover:underline disabled:opacity-50 inline-flex items-center gap-0.5"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden /> Detalle
+                      </button>{" "}
+                      ·{" "}
                       <button
                         type="button"
                         disabled={isPending}

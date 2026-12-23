@@ -580,6 +580,30 @@ export async function setExpensePersonal(id: string, personal: boolean): Promise
   }
 }
 
+/** Cambia el detalle de un gasto (en qué se gastó). El monto y la caja no cambian. */
+export async function setExpenseDetail(id: string, detail: string): Promise<{ error: string | null }> {
+  try {
+    const description = detail.trim();
+    if (!description) return { error: "Escribe en qué se gastó" };
+    if (description.length > 255) return { error: "El detalle es muy largo (máximo 255 letras)" };
+    const { supabase } = await getClinicId();
+    const { data, error } = await supabase
+      .from("cash_movements")
+      .update({ description })
+      .eq("id", id)
+      .eq("type", "expense")
+      .is("voided_at", null)
+      .select("id");
+    if (error) return { error: error.message };
+    if (!data?.length) return { error: "Gasto no encontrado. Recarga la página." };
+    revalidatePath("/dashboard");
+    revalidatePath("/caja");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
 /** Lo mismo para un gasto fijo: cambia el gasto y lo ya cargado en el mes que se está mirando. */
 export async function setRecurringPersonal(
   id: string,
