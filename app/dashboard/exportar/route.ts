@@ -131,7 +131,7 @@ export async function GET(request: Request) {
   const lines: [string, number][] = [
     ["Pagaron los pacientes este mes", summary.paid],
     ["Otros ingresos", summary.other_income],
-    [`Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, -summary.card_fees],
+    [`Comisión de la máquina (${CARD_FEE_LABEL})`, -summary.card_fees],
     ["Doctores (su parte de lo que se pagó)", -summary.dentists],
     ["Descuentos hechos a doctores", summary.dentist_discounts],
     ["Laboratorio (lo que se le paga este mes)", -summary.lab],
