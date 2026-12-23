@@ -5,17 +5,20 @@ import Link from "next/link";
 import { Banknote, ReceiptText, HandCoins, FlaskConical, type LucideIcon } from "lucide-react";
 import { Monto, OjoMonto, useMontos } from "@/components/MontosPrivados";
 import { cn, formatCLP } from "@/lib/utils";
+import type { OldDebt } from "@/app/actions/liquidaciones";
+import { DeudaAntigua } from "./DeudaAntigua";
 
 export type VistaSimpleData = {
   ready: boolean; // hay saldo del banco anotado
   bank: number; // lo que debería haber en la cuenta
   cash: number; // efectivo por depositar
   owedDentists: { name: string; amount: number }[]; // se les debe (de plata que ya llegó)
-  reserveProtesis: number; // guardar para entregar prótesis
+  reserveProtesis: number; // prótesis en curso: lo del doctor que no cubre el saldo por cobrar
   owedLabs: { name: string; amount: number }[]; // se le debe al laboratorio (cuentas por pagar)
   pendingCardNet: number; // lo que llega de la máquina (ya sin comisión)
   pendingCardArrives: string | null;
-  pendingOwed: number; // de eso, lo que será de las doctoras
+  pendingOwed: number; // de eso, lo que será de los doctores
+  oldDebts: OldDebt[]; // de antes de anotar el saldo del banco (no descontado)
 };
 
 export type MovimientoHoy = {
@@ -95,7 +98,7 @@ export function VistaSimple({
       value: d.amount,
       color: MARINO[i % MARINO.length],
     })),
-    ...data.owedLabs.map((l) => ({ key: `lab-${l.name}`, label: `Laboratorio ${l.name}`, value: l.amount, color: CELESTE })),
+    ...data.owedLabs.map((l) => ({ key: `lab-${l.name}`, label: `Se le debe a laboratorio ${l.name}`, value: l.amount, color: CELESTE })),
     ...(data.reserveProtesis > 0
       ? [{ key: "pro", label: "Guardar para prótesis", value: data.reserveProtesis, color: AMBAR }]
       : []),
@@ -224,6 +227,8 @@ export function VistaSimple({
                 ))}
             </dl>
           </div>
+
+          <DeudaAntigua debts={data.oldDebts} disponible={disponible} />
 
           {/* Lo que llega de la máquina */}
           {data.pendingCardNet > 0 && (

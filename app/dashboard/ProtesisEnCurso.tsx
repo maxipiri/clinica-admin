@@ -5,6 +5,7 @@ import { Smile } from "lucide-react";
 import { Monto, OjoMonto } from "@/components/MontosPrivados";
 import { usePlegado, BotonPlegar } from "@/components/Plegable";
 import { cn } from "@/lib/utils";
+import { reservaProtesis } from "@/lib/disponible";
 
 export type ProtesisItem = {
   id: string;
@@ -16,6 +17,10 @@ export type ProtesisItem = {
   lab: number;
   dentist: string;
   dentistPay: number;
+  /** Ya se le pagó al laboratorio */
+  labPaid: boolean;
+  /** Tiene orden en Laboratorio */
+  hasOrder: boolean;
 };
 
 function fecha(iso: string) {
@@ -32,10 +37,7 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
   const { collapsed, toggle } = usePlegado("dash-protesis");
   const falta = items.reduce((s, i) => s + (i.amount - i.paid), 0);
   const abonado = items.reduce((s, i) => s + i.paid, 0);
-  // Al terminar cada prótesis entra el saldo y salen laboratorio + doctora.
-  // Si el saldo no alcanza, la diferencia hay que sacarla del abono: esa plata conviene guardarla.
-  const guardar = (i: ProtesisItem) => Math.max(0, Math.min(i.paid, i.lab + i.dentistPay - (i.amount - i.paid)));
-  const totalGuardar = items.reduce((s, i) => s + guardar(i), 0);
+  const totalGuardar = items.reduce((s, i) => s + reservaProtesis(i).total, 0);
 
   return (
     <div className="bg-card border border-pink-200 rounded-xl">
@@ -58,7 +60,9 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
           ) : (
             <>
               <div className="divide-y divide-border">
-                {items.map((i) => (
+                {items.map((i) => {
+                  const guardar = reservaProtesis(i);
+                  return (
                   <div key={i.id} className="px-4 py-2.5">
                     <div className="flex justify-between gap-2">
                       <span className="font-bold text-foreground truncate">{i.patient}</span>
@@ -78,16 +82,31 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Al terminarla: entran <Monto k="protesis" value={i.amount - i.paid} /> y salen lab{" "}
-                      <Monto k="protesis" value={i.lab} /> + {i.dentist} <Monto k="protesis" value={i.dentistPay} />
+                      Al terminarla: entran <Monto k="protesis" value={i.amount - i.paid} /> y salen{" "}
+                      <Monto k="protesis" value={i.dentistPay} /> de {i.dentist}
                     </p>
-                    {guardar(i) > 0 && (
+                    {guardar.lab > 0 ? (
                       <p className="text-xs font-semibold text-amber-700">
-                        Guarda <Monto k="protesis" value={guardar(i)} /> del abono para ese día
+                        Guarda <Monto k="protesis" value={guardar.lab} /> para el laboratorio
+                        {guardar.dentist > 0 && (
+                          <>
+                            {" "}y <Monto k="protesis" value={guardar.dentist} /> para {i.dentist}
+                          </>
+                        )}
                       </p>
+                    ) : (
+                      <>
+                        {i.lab > 0 && <p className="text-xs text-emerald-700">Laboratorio pagado</p>}
+                        {guardar.dentist > 0 && (
+                          <p className="text-xs font-semibold text-amber-700">
+                            Guarda <Monto k="protesis" value={guardar.dentist} /> para {i.dentist}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="px-4 py-2.5 border-t border-border space-y-0.5">
                 <div className="flex justify-between font-bold">
@@ -98,7 +117,7 @@ export function ProtesisEnCurso({ items }: { items: ProtesisItem[] }) {
                 </div>
                 {totalGuardar > 0 && (
                   <div className="flex justify-between text-xs font-semibold text-amber-700">
-                    <span>Guarda de los abonos (para lab y doctor al terminar)</span>
+                    <span>Guarda en total (laboratorio y doctor)</span>
                     <span className="font-mono">
                       <Monto k="protesis" value={totalGuardar} />
                     </span>
