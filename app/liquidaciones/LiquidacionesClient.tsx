@@ -54,6 +54,8 @@ export function LiquidacionesClient({
   const [preview, setPreview] = useState<SettlementPreview | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [payOpen, setPayOpen] = useState(false);
+  const [discount, setDiscount] = useState("");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
 
   // Una fila por pago del paciente
   const lines = (preview?.appointments ?? [])
@@ -70,6 +72,8 @@ export function LiquidacionesClient({
     .sort((x, y) => x.date.localeCompare(y.date));
   const payable = lines.filter((l) => !l.paid_on && l.share > 0);
   const selectedTotal = lines.filter((l) => selected.has(l.id)).reduce((t, l) => t + l.share, 0);
+
+  const discountValue = Math.max(0, Math.round(Number(discount) || 0));
 
   function toggleLine(id: string) {
     setSelected((prev) => {
@@ -98,7 +102,8 @@ export function LiquidacionesClient({
   function handlePayMarked(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!preview) return;
-    const method = new FormData(e.currentTarget).get("payment_method") as string;
+    const fd = new FormData(e.currentTarget);
+    const method = fd.get("payment_method") as string;
     setError(null);
     startTransition(async () => {
       const res = await payDentistItems({
@@ -106,6 +111,9 @@ export function LiquidacionesClient({
         monthStr: month,
         income_ids: [...selected],
         payment_method: method,
+        date: fd.get("date") as string,
+        discount: discountValue,
+        discount_note: (fd.get("discount_note") as string) ?? "",
       });
       if (res.error) {
         setError(res.error);
@@ -375,6 +383,7 @@ export function LiquidacionesClient({
               <button
                 onClick={() => {
                   setError(null);
+                  setDiscount("");
                   setPayOpen(true);
                 }}
                 disabled={isPending || selected.size === 0 || !preview.payouts_ready}
@@ -408,6 +417,11 @@ export function LiquidacionesClient({
                     {ddmm(p.date)} · {p.method_label} · {p.items} {p.items === 1 ? "tratamiento" : "tratamientos"}
                     {p.voided ? " · Anulado" : ""}
                   </p>
+                  {p.discount > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Le tocaban {formatCLP(p.amount + p.discount)}, menos {formatCLP(p.discount)} ({p.discount_note})
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-3">
                   <span className={`font-mono font-bold ${p.voided ? "line-through" : "text-foreground"}`}>
@@ -539,8 +553,55 @@ export function LiquidacionesClient({
                   <option value="cash">Efectivo</option>
                   <option value="other">Otro</option>
                 </select>
-                <p className="text-xs text-muted-foreground mt-1.5">
-                  Se registra el egreso en Caja y estos tratamientos quedan tachados como pagados.
+              </div>
+              <div>
+                <label htmlFor="pay-date" className="block text-xs font-semibold text-foreground mb-1">Fecha del pago</label>
+                <input
+                  id="pay-date"
+                  name="date"
+                  type="date"
+                  required
+                  max={today}
+                  defaultValue={today}
+                  className="w-full px-3 py-2 bg-background border border-border rounded-lg outline-none focus:border-primary text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="pay-discount" className="block text-xs font-semibold text-foreground mb-1">Descuento (opcional)</label>
+                  <input
+                    id="pay-discount"
+                    type="number"
+                    min="0"
+                    max={Math.max(0, selectedTotal - 1)}
+                    step="1"
+                    placeholder="0"
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value)}
+                    className="w-full px-3 py-2 bg-background border border-border rounded-lg outline-none focus:border-primary text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pay-discount-note" className="block text-xs font-semibold text-foreground mb-1">
+                    Motivo{discountValue > 0 ? " *" : ""}
+                  </label>
+                  <input
+                    id="pay-discount-note"
+                    name="discount_note"
+                    placeholder="Ej: almuerzo"
+                    maxLength={200}
+                    required={discountValue > 0}
+                    className="w-full px-3 py-2 bg-background border border-border rounded-lg outline-none focus:border-primary text-xs"
+                  />
+                </div>
+              </div>
+              <div className="rounded-lg bg-muted/50 px-3 py-2">
+                <div className="flex justify-between font-bold">
+                  <span>Le pagas</span>
+                  <span className="font-mono">{formatCLP(Math.max(0, selectedTotal - discountValue))}</span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Sale ese monto de Caja y los tratamientos quedan pagados completos.
                 </p>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
