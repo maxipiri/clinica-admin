@@ -12,7 +12,7 @@ import {
   Lock,
   AlertTriangle,
 } from "lucide-react";
-import { CARD_FEE_LABEL, CARD_FEE_PCT, cardArrivalDate } from "@/lib/card-fee";
+import { CARD_FEE_LABEL, cardArrivalDate, cardFees } from "@/lib/card-fee";
 import { formatCLP } from "@/lib/utils";
 import {
   createMovement,
@@ -396,7 +396,7 @@ export function CajaClient({
 
   const netBalance = (safeSummary.total_income ?? 0) - (safeSummary.total_expense ?? 0);
   const cardDay = (safeSummary.by_method?.debit?.income ?? 0) + (safeSummary.by_method?.credit?.income ?? 0);
-  const cardDayFee = Math.round((cardDay * CARD_FEE_PCT) / 100);
+  const cardDayFee = cardFees(safeMovements.filter((m) => m.type === "income"));
 
   return (
     <div className="caja-container">
@@ -450,7 +450,7 @@ export function CajaClient({
         </div>
       </div>
 
-      {/* ── Máquina: comisión del día (2,48% del total con tarjeta) ── */}
+      {/* ── Máquina: comisión del día ── */}
       {cardDay > 0 && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5 mb-3 rounded-xl border border-border bg-card text-sm">
           <span className="font-semibold text-foreground">Máquina hoy</span>
@@ -458,7 +458,7 @@ export function CajaClient({
             Débito/crédito: <strong className="text-foreground">{formatCLP(cardDay)}</strong>
           </span>
           <span className="text-muted-foreground">
-            Comisión {CARD_FEE_LABEL}: <strong className="text-rose-600">−{formatCLP(cardDayFee)}</strong>
+            Comisión ({CARD_FEE_LABEL}): <strong className="text-rose-600">−{formatCLP(cardDayFee)}</strong>
           </span>
           <span className="text-muted-foreground">
             Llega a la cuenta el {cardArrivalDate(date).split("-").reverse().slice(0, 2).join("/")}:{" "}
