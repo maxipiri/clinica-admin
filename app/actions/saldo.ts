@@ -13,7 +13,7 @@ import { cardFeesByDay, isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 
 export type BankEntry = {
   id: string;
-  kind: "balance" | "cash" | "deposit" | "withdraw";
+  kind: "balance" | "cash" | "deposit" | "withdraw" | "reserve";
   date: string;
   amount: number;
   expected: number | null;
@@ -52,6 +52,8 @@ export type BankStatus = {
   checks: BankEntry[]; // últimos saldos anotados (para ver diferencias)
   /** Pagos con tarjeta que todavía no llegan a la cuenta (llegan al día hábil siguiente). */
   card_pending: { arrives: string; gross: number; fee: number }[];
+  /** Plata que está en la cuenta pero no se puede usar (se descuenta del disponible) */
+  reserves: BankEntry[];
 };
 
 const EMPTY: Omit<BankStatus, "ready"> = {
@@ -71,6 +73,7 @@ const EMPTY: Omit<BankStatus, "ready"> = {
   tracking_from: null,
   checks: [],
   card_pending: [],
+  reserves: [],
 };
 
 const METHOD_LABEL: Record<string, string> = {
@@ -85,22 +88,33 @@ export async function getBankStatus(): Promise<BankStatus> {
   try {
     const { supabase } = await getClinicId();
 
-    const { data: entriesData, error: entErr } = await supabase
-      .from("bank_ledger")
-      .select("id, kind, date, amount, expected, note, created_at")
-      .is("voided_at", null)
-      .order("created_at", { ascending: false })
-      .limit(200);
+    const [{ data: entriesData, error: entErr }, { data: reserveData, error: resErr }] = await Promise.all([
+      supabase
+        .from("bank_ledger")
+        .select("id, kind, date, amount, expected, note, created_at")
+        .neq("kind", "reserve")
+        .is("voided_at", null)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("bank_ledger")
+        .select("id, kind, date, amount, expected, note, created_at")
+        .eq("kind", "reserve")
+        .is("voided_at", null)
+        .order("created_at", { ascending: true }),
+    ]);
     if (entErr) {
       // Solo si falta la tabla se muestra como "sin activar"; otro error se avisa (no mostrar $0)
       if (entErr.code === "42P01" || entErr.code === "PGRST205") return { ready: false, ...EMPTY };
       throw new Error(entErr.message);
     }
 
+    if (resErr) throw new Error(resErr.message);
+    const reserves = (reserveData ?? []) as BankEntry[];
     const entries = (entriesData ?? []) as BankEntry[];
     const balances = entries.filter((e) => e.kind === "balance");
     const base = balances[0] ?? null;
-    if (!base) return { ready: true, ...EMPTY };
+    if (!base) return { ready: true, ...EMPTY, reserves };
     const cashBase = entries.find((e) => e.kind === "cash") ?? null;
 
     // El efectivo parte desde su propio conteo (si existe) o desde el saldo del banco
@@ -260,6 +274,7 @@ export async function getBankStatus(): Promise<BankStatus> {
       tracking_from: await getTrackingStart(),
       checks: balances.slice(0, 5),
       card_pending,
+      reserves,
     };
   } catch (err) {
     console.warn("getBankStatus error:", err);
@@ -283,7 +298,7 @@ export async function getTrackingStart(): Promise<string | null> {
 }
 
 const entrySchema = z.object({
-  kind: z.enum(["balance", "cash", "deposit", "withdraw"]),
+  kind: z.enum(["balance", "cash", "deposit", "withdraw", "reserve"]),
   amount: z.coerce.number().int().min(0, "El monto no puede ser negativo"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
   note: z.string().max(200).optional(),
@@ -291,7 +306,7 @@ const entrySchema = z.object({
 
 /** Anota el saldo real del banco, el efectivo contado, un depósito o un retiro. */
 export async function addBankEntry(data: {
-  kind: "balance" | "cash" | "deposit" | "withdraw";
+  kind: "balance" | "cash" | "deposit" | "withdraw" | "reserve";
   amount: number;
   date: string;
   note?: string;
@@ -299,7 +314,8 @@ export async function addBankEntry(data: {
   try {
     const parsed = entrySchema.safeParse(data);
     if (!parsed.success) return { error: parsed.error.errors[0].message };
-    if ((parsed.data.kind === "deposit" || parsed.data.kind === "withdraw") && parsed.data.amount <= 0) {
+    if (parsed.data.kind === "reserve" && !parsed.data.note?.trim()) return { error: "Escribe para qué es esa plata" };
+    if (["deposit", "withdraw", "reserve"].includes(parsed.data.kind) && parsed.data.amount <= 0) {
       return { error: "Escribe un monto mayor a 0" };
     }
     const { supabase, clinic_id, user_id } = await getClinicId();
@@ -327,6 +343,9 @@ export async function addBankEntry(data: {
       note: parsed.data.note || null,
       expected,
     });
+    if (error?.code === "23514" && parsed.data.kind === "reserve") {
+      return { error: "Falta activar la plata apartada en la base de datos (migración 019)." };
+    }
     if (error) return { error: error.message };
     if (carryCash !== null) {
       const { error: cashErr } = await supabase.from("bank_ledger").insert({
@@ -349,7 +368,7 @@ export async function addBankEntry(data: {
   }
 }
 
-/** Borra (anula) un depósito o retiro anotado por error. */
+/** Borra (anula) un depósito o retiro anotado por error, o suelta plata que estaba apartada. */
 export async function voidBankEntry(id: string): Promise<{ error: string | null }> {
   try {
     const { supabase } = await getClinicId();
@@ -357,7 +376,7 @@ export async function voidBankEntry(id: string): Promise<{ error: string | null 
       .from("bank_ledger")
       .update({ voided_at: new Date().toISOString() })
       .eq("id", id)
-      .in("kind", ["deposit", "withdraw"]);
+      .in("kind", ["deposit", "withdraw", "reserve"]);
     if (error) return { error: error.message };
     revalidatePath("/dashboard");
     revalidatePath("/caja");
