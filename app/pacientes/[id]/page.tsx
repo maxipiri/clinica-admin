@@ -49,10 +49,10 @@ export default async function FichaPacientePage({ params }: { params: Promise<{ 
   const wa = whatsappLink(
     patient.phone,
     balance > 0
-      ? `Hola ${patient.full_name.split(" ")[0]}, te saludamos de Clínica Plaza Dent 🦷. Te recordamos que tienes un saldo pendiente de ${formatCLP(
+      ? `Hola, ${patient.full_name}. Le saludamos de Clínica Plaza Dent 🦷. Le recordamos que tiene un saldo pendiente de ${formatCLP(
           balance
-        )} (${pendingItems.map((a) => a.description).join(", ")}). Puedes abonar en tu próxima visita o por transferencia. ¡Gracias!`
-      : `Hola ${patient.full_name.split(" ")[0]}, te saludamos de Clínica Plaza Dent 🦷.`
+        )} (${pendingItems.map((a) => a.description).join(", ")}). Puede abonar en su próxima visita o por transferencia. ¡Gracias!`
+      : `Hola, ${patient.full_name}. Le saludamos de Clínica Plaza Dent 🦷.`
   );
 
   return (

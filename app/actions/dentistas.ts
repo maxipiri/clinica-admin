@@ -54,7 +54,7 @@ export async function getDentists(onlyActive = false): Promise<Dentist[]> {
     const { data, error } = await q;
     if (error) {
       console.warn("getDentists warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
     return (data ?? []).map((d: any) => ({
       ...d,
@@ -64,7 +64,7 @@ export async function getDentists(onlyActive = false): Promise<Dentist[]> {
     }));
   } catch (err) {
     console.warn("getDentists error:", err);
-    return [];
+    throw err;
   }
 }
 

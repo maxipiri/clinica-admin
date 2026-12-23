@@ -31,7 +31,9 @@ import { getBankStatus, getPaidIncomeIds, getMyFirstName } from "@/app/actions/s
 import { VistaSimple, type VistaSimpleData, type MovimientoHoy } from "./VistaSimple";
 import { getMovementsByDate } from "@/app/actions/caja";
 import { CierreMes } from "./CierreMes";
-import { getLabBillingSummary } from "@/app/actions/laboratorio";
+import { getLabOrders } from "@/app/actions/laboratorio";
+import { getOldDentistDebts } from "@/app/actions/liquidaciones";
+import { reservaProtesis } from "@/lib/disponible";
 import { DetalleCompleto } from "@/components/DetalleCompleto";
 import { isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 import { SaldoCuenta } from "./SaldoCuenta";
@@ -76,7 +78,7 @@ export default async function DashboardPage({
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
   const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
-  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labBills, nombre, movsHoy] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labUnpaid, nombre, movsHoy, oldDebts] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
@@ -84,10 +86,13 @@ export default async function DashboardPage({
     getAppointments(),
     getBankStatus(),
     getPaidIncomeIds(),
-    getLabBillingSummary(),
+    getLabOrders({ onlyUnpaid: true }),
     getMyFirstName(),
     getMovementsByDate(todayStr),
+    getOldDentistDebts(),
   ]);
+  const labPorPagar = labUnpaid.filter((o) => o.status !== "cancelled");
+  const labPorPagarIds = new Set(labPorPagar.map((o) => o.id));
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
     .filter((a) => a.category === "prosthesis" && a.paid_amount < a.amount)
@@ -99,17 +104,19 @@ export default async function DashboardPage({
       amount: a.amount,
       paid: a.paid_amount,
       lab: a.lab_cost,
-      dentist: a.dentist_name ?? "Doctora",
+      dentist: a.dentist_name ?? "Doctor",
       dentistPay: a.dentist_pay,
+      labPaid: !!a.lab_order_id && !labPorPagarIds.has(a.lab_order_id),
+      hasOrder: !!a.lab_order_id,
     }))
     .sort((x, y) => x.date.localeCompare(y.date));
   const name = monthName(month);
 
   // ── Vista simple: plata que hay, la que no es tuya y la disponible ──
   const todayCL = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
-  // Se cuenta lo que se les debe a los doctores desde el mes en que se empezó a anotar el saldo del banco
-  const firstCheck = bank.checks.length ? bank.checks[bank.checks.length - 1] : bank.base;
-  const trackingFrom = (firstCheck?.date ?? todayCL).slice(0, 7) + "-01";
+  // Lo que se les debe a los doctores desde el mes en que se anotó por primera vez el saldo del banco.
+  // Lo anterior va aparte (DeudaAntigua), porque pudo pagarse por fuera de la plataforma.
+  const trackingFrom = bank.tracking_from ?? `${todayCL.slice(0, 7)}-01`;
   const paidSet = new Set(paidIncomeIds);
   const owedMap = new Map<string, number>();
   let pendingOwed = 0;
@@ -126,23 +133,18 @@ export default async function DashboardPage({
       owedMap.set(who, (owedMap.get(who) ?? 0) + p.dentist_share);
     }
   }
-  const guardarProtesis = protesis.reduce(
-    (t, i) => t + Math.max(0, Math.min(i.paid, i.lab + i.dentistPay - (i.amount - i.paid))),
-    0
-  );
-  // Lo que se le debe al laboratorio (Laboratorio → cuentas por pagar). Las órdenes de prótesis
-  // que todavía no terminan de pagarse no se suman aquí: ya van en "Guardar para entregar prótesis".
-  const protesisLabOrders = new Set(
-    allAppts
-      .filter((a) => !a.voided_at && a.category === "prosthesis" && a.paid_amount < a.amount && a.lab_order_id)
-      .map((a) => a.lab_order_id as string)
-  );
+  // Laboratorio: se debe completo desde que se pide el trabajo, aunque el paciente no termine de pagar.
   const labMap = new Map<string, number>();
-  for (const b of labBills)
-    for (const o of b.orders) {
-      if (protesisLabOrders.has(o.id)) continue;
-      labMap.set(b.lab_name, (labMap.get(b.lab_name) ?? 0) + o.lab_cost);
-    }
+  for (const o of labPorPagar) {
+    const lab = o.lab_name ?? "sin nombre";
+    labMap.set(lab, (labMap.get(lab) ?? 0) + o.lab_cost);
+  }
+  // Prótesis en curso: lo que el saldo por cobrar no alcanza a cubrir del doctor
+  // (y el laboratorio, si esa prótesis no tiene orden creada).
+  const guardarProtesis = protesis.reduce((t, i) => {
+    const r = reservaProtesis(i);
+    return t + r.dentist + (i.hasOrder ? 0 : r.lab);
+  }, 0);
   const MEDIO: Record<string, string> = {
     cash: "Efectivo",
     debit: "Débito",
@@ -175,6 +177,7 @@ export default async function DashboardPage({
     pendingCardNet: bank.card_pending.reduce((t, p) => t + p.gross - p.fee, 0),
     pendingCardArrives: bank.card_pending[0]?.arrives ?? null,
     pendingOwed,
+    oldDebts,
   };
 
   // Vista simple: la plata que ENTRÓ este mes y lo que salió (por fecha de pago)

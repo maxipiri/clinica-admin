@@ -59,7 +59,7 @@ function addDays(iso: string, days: number) {
 }
 
 function todayISO() {
-  return dateToISO(new Date());
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
 }
 
 // ─── Formulario de movimiento ─────────────────────────────────────────────────

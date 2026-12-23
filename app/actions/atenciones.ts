@@ -4,6 +4,7 @@ import { getClinicId } from "@/lib/supabase/clinic";
 import { cardFee } from "@/lib/card-fee";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { PATIENT_INCOME_CATEGORY } from "@/lib/caja";
 import {
   computeDentistPay,
   computeClinicProfit,
@@ -137,7 +138,7 @@ export async function getTreatmentsCatalog(): Promise<TreatmentItem[]> {
 
     if (error) {
       console.warn("getTreatmentsCatalog warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
     return (data ?? []).map((t: any) => ({
       ...t,
@@ -146,7 +147,7 @@ export async function getTreatmentsCatalog(): Promise<TreatmentItem[]> {
     }));
   } catch (err) {
     console.warn("getTreatmentsCatalog error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -186,7 +187,7 @@ export async function getAppointments(filters?: {
     const { data, error } = await q;
     if (error) {
       console.warn("getAppointments warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
 
     return (data ?? []).map((a: any) => {
@@ -258,7 +259,7 @@ export async function getAppointments(filters?: {
     });
   } catch (err) {
     console.warn("getAppointments error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -277,6 +278,45 @@ function statusFor(amount: number, paid: number): PaymentStatus {
 }
 
 type Supa = Awaited<ReturnType<typeof getClinicId>>["supabase"];
+
+/** Categoría de Caja para los pagos de pacientes (se crea sola la primera vez). */
+async function patientIncomeCategoryId(supabase: Supa, clinic_id: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("cash_categories")
+    .select("id")
+    .eq("clinic_id", clinic_id)
+    .eq("type", "income")
+    .ilike("name", PATIENT_INCOME_CATEGORY)
+    .limit(1)
+    .maybeSingle();
+  if (data) return data.id;
+  const { data: created } = await supabase
+    .from("cash_categories")
+    .insert({ clinic_id, name: PATIENT_INCOME_CATEGORY, type: "income" })
+    .select("id")
+    .single();
+  return created?.id ?? null;
+}
+
+/**
+ * ¿Al doctor ya se le pagó su parte por estos abonos? Devuelve el aviso, o null si se puede anular.
+ * Anularlos dejaría al doctor con plata de un pago que ya no existe.
+ */
+async function alreadyPaidToDentist(supabase: Supa, filter: { movement?: string; appointment?: string }) {
+  let q = supabase
+    .from("dentist_payout_items")
+    .select("id, dentist_payouts!inner(date, voided_at, dentists(full_name))")
+    .is("dentist_payouts.voided_at", null)
+    .limit(1);
+  q = filter.movement ? q.eq("income_movement_id", filter.movement) : q.eq("appointment_id", filter.appointment!);
+  const { data, error } = await q;
+  if (error) return error.message;
+  const hit = (data ?? [])[0] as any;
+  if (!hit) return null;
+  const p = hit.dentist_payouts;
+  const [, m, d] = String(p?.date ?? "").split("-");
+  return `A ${p?.dentists?.full_name ?? "el doctor"} ya se le pagó su parte de esto el ${d}/${m}. Primero anula ese pago en Pago a doctores.`;
+}
 
 /**
  * Prótesis e implantes con costo de laboratorio: crea (o actualiza) la orden
@@ -445,13 +485,7 @@ export async function createAppointment(
 
     const { supabase, clinic_id, user_id } = await getClinicId();
 
-    const { data: cat } = await supabase
-      .from("cash_categories")
-      .select("id")
-      .eq("clinic_id", clinic_id)
-      .eq("type", "income")
-      .limit(1)
-      .maybeSingle();
+    const category_id = await patientIncomeCategoryId(supabase, clinic_id);
 
     for (const [index, item] of items.entries()) {
       const paid_amount = Math.min(remainingPaid, item.amount);
@@ -494,17 +528,28 @@ export async function createAppointment(
       }
 
       if (paid_amount > 0 && d.payment_method) {
-        await supabase.from("cash_movements").insert({
+        const { error: payErr } = await supabase.from("cash_movements").insert({
           clinic_id,
           created_by: user_id,
           date: d.date,
           type: "income",
-          category_id: cat?.id || null,
+          category_id,
           amount: paid_amount,
           payment_method: d.payment_method,
           description: `Abono inicial — ${item.description.trim()}`,
           appointment_id: appt.id,
         });
+        if (payErr) {
+          // Nunca dejar una atención "Pagada" sin la plata en Caja
+          await supabase
+            .from("appointments_work")
+            .update({ paid_amount: 0, payment_status: statusFor(item.amount, 0) })
+            .eq("id", appt.id);
+          revalidatePath("/atenciones");
+          return {
+            error: `La atención quedó guardada, pero SIN el pago (${payErr.message}). Cierra esta ventana y regístralo con "Abonar"; no la crees de nuevo.`,
+          };
+        }
       }
 
       await syncLabOrder(supabase, { clinic_id, user_id }, {
@@ -561,37 +606,36 @@ export async function registerAppointmentPayment(data: {
     let payment_status: PaymentStatus = "partial";
     if (newPaid >= appt.amount) payment_status = "paid";
 
-    // Actualizar atención
+    // Primero la caja: si falla, la atención no cambia
+    const category_id = await patientIncomeCategoryId(supabase, clinic_id);
+    const { data: mov, error: movError } = await supabase
+      .from("cash_movements")
+      .insert({
+        clinic_id,
+        created_by: user_id,
+        date: payDate,
+        type: "income",
+        category_id,
+        amount: data.amount,
+        payment_method: data.payment_method,
+        description: `Abono atención — ${appt.description}`,
+        appointment_id: appt.id,
+      })
+      .select("id")
+      .single();
+    if (movError || !mov) return { error: movError?.message ?? "No se pudo registrar en la caja" };
+
     const { error: updError } = await supabase
       .from("appointments_work")
-      .update({
-        paid_amount: newPaid,
-        payment_status,
-      })
+      .update({ paid_amount: newPaid, payment_status })
       .eq("id", appt.id);
-
-    if (updError) return { error: updError.message };
-
-    // Registrar en caja
-    const { data: cat } = await supabase
-      .from("cash_categories")
-      .select("id")
-      .eq("clinic_id", clinic_id)
-      .eq("type", "income")
-      .limit(1)
-      .maybeSingle();
-
-    await supabase.from("cash_movements").insert({
-      clinic_id,
-      created_by: user_id,
-      date: payDate,
-      type: "income",
-      category_id: cat?.id || null,
-      amount: data.amount,
-      payment_method: data.payment_method,
-      description: `Abono atención — ${appt.description}`,
-      appointment_id: appt.id,
-    });
+    if (updError) {
+      await supabase
+        .from("cash_movements")
+        .update({ voided_at: new Date().toISOString(), void_reason: "No se pudo actualizar la atención" })
+        .eq("id", mov.id);
+      return { error: updError.message };
+    }
 
     revalidatePath("/atenciones");
     revalidatePath("/caja");
@@ -697,6 +741,9 @@ export async function voidAppointment(
     const { supabase } = await getClinicId();
     const now = new Date().toISOString();
 
+    const paidOut = await alreadyPaidToDentist(supabase, { appointment: id });
+    if (paidOut) return { error: paidOut };
+
     const { error } = await supabase
       .from("appointments_work")
       .update({
@@ -708,7 +755,7 @@ export async function voidAppointment(
     if (error) return { error: error.message };
 
     // Anular movimientos asociados en caja
-    await supabase
+    const { error: movsErr } = await supabase
       .from("cash_movements")
       .update({
         voided_at: now,
@@ -716,6 +763,7 @@ export async function voidAppointment(
       })
       .eq("appointment_id", id)
       .is("voided_at", null);
+    if (movsErr) return { error: `La atención se anuló, pero sus pagos siguen en Caja: ${movsErr.message}` };
 
     // Anular la orden de laboratorio vinculada si aún no se le pagó al laboratorio
     const { data: appt } = await supabase
@@ -765,10 +813,17 @@ export async function voidAppointmentPayment(
 
     const { data: appt } = await supabase
       .from("appointments_work")
-      .select("id, amount, paid_amount")
+      .select("id, amount, paid_amount, category")
       .eq("id", mov.appointment_id)
       .single();
     if (!appt) return { error: "Atención no encontrada" };
+
+    // En prótesis el doctor cobra todo junto, así que cualquier abono cuenta
+    const paidOut = await alreadyPaidToDentist(
+      supabase,
+      appt.category === "prosthesis" ? { appointment: appt.id } : { movement: mov.id }
+    );
+    if (paidOut) return { error: paidOut };
 
     const { error: voidError } = await supabase
       .from("cash_movements")
@@ -786,6 +841,39 @@ export async function voidAppointmentPayment(
     revalidatePath("/atenciones");
     revalidatePath("/caja");
     revalidatePath("/pacientes");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/**
+ * Corrige una atención que dice estar pagada pero cuya plata no está en Caja
+ * (pagos anulados desde Caja antes del arreglo): deja lo cobrado igual a lo que hay en Caja.
+ */
+export async function removeUnregisteredPayment(
+  appointment_id: string
+): Promise<{ error: string | null }> {
+  try {
+    const { supabase } = await getClinicId();
+    const { data: appt, error } = await supabase
+      .from("appointments_work")
+      .select("id, amount, paid_amount, cash_movements(amount, type, voided_at)")
+      .eq("id", appointment_id)
+      .single();
+    if (error || !appt) return { error: "Atención no encontrada" };
+    const inCash = ((appt.cash_movements ?? []) as any[])
+      .filter((m) => m.type === "income" && !m.voided_at)
+      .reduce((t, m) => t + m.amount, 0);
+    if (inCash >= appt.paid_amount) return { error: null };
+    const { error: updErr } = await supabase
+      .from("appointments_work")
+      .update({ paid_amount: inCash, payment_status: statusFor(appt.amount, inCash) })
+      .eq("id", appt.id);
+    if (updErr) return { error: updErr.message };
+    revalidatePath("/atenciones");
+    revalidatePath("/pacientes");
+    revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {
     return { error: (e as Error).message };

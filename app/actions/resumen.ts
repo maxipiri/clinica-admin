@@ -56,35 +56,12 @@ const monthSchema = z.string().regex(/^\d{4}-\d{2}$/, "Mes inválido");
 // ─── Resumen del mes ─────────────────────────────────────────────────────────
 
 export async function getMonthSummary(month: string): Promise<MonthSummary> {
-  const empty: MonthSummary = {
-    month,
-    appointments_count: 0,
-    production: 0,
-    paid: 0,
-    paid_from_month: 0,
-    paid_from_before: 0,
-    other_income: 0,
-    card_fees: 0,
-    dentists: 0,
-    dentists_paid: 0,
-    card_fee_days: [],
-    income_days: [],
-    lab: 0,
-    supplies: 0,
-    expenses: 0,
-    clinic_keeps: 0,
-    collected: 0,
-    pending_from_month: 0,
-    pending_all: 0,
-    by_category: [],
-    expenses_by_category: [],
-  };
   try {
     monthSchema.parse(month);
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
 
-    const [appts, { data: movs }, { data: labPays }, { data: settlements }, { data: payouts }, { data: pays }, { data: labOrders }, { data: open }] =
+    const [appts, movsRes, labPaysRes, settlementsRes, payoutsRes, paysRes, labOrdersRes, openRes] =
       await Promise.all([
         // Atenciones hechas en el mes (cuántas, valor e insumos)
         getAppointments({ from: start, to: end }),
@@ -120,6 +97,17 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
         // Saldos pendientes de todas las atenciones
         supabase.from("appointments_work").select("amount, paid_amount, category, lab_order_id").is("voided_at", null),
       ]);
+
+    // Si una consulta falla se avisa: un resultado a medias es peor que ninguno
+    for (const r of [movsRes, labPaysRes, settlementsRes, payoutsRes, paysRes, labOrdersRes, openRes])
+      if (r.error) throw new Error(r.error.message);
+    const { data: movs } = movsRes;
+    const { data: labPays } = labPaysRes;
+    const { data: settlements } = settlementsRes;
+    const { data: payouts } = payoutsRes;
+    const { data: pays } = paysRes;
+    const { data: labOrders } = labOrdersRes;
+    const { data: open } = openRes;
 
     const excluded = new Set([
       ...(labPays ?? []).map((r: any) => r.cash_movement_id),
@@ -262,7 +250,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
     };
   } catch (err) {
     console.warn("getMonthSummary error:", err);
-    return empty;
+    throw err;
   }
 }
 
@@ -285,13 +273,13 @@ export async function getRecurringExpenses(month: string): Promise<RecurringExpe
     ]);
     if (error) {
       console.warn("getRecurringExpenses warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
     const loadedIds = new Set((loaded ?? []).map((r: any) => r.recurring_expense_id));
     return (list ?? []).map((r: any) => ({ ...r, loaded: loadedIds.has(r.id) }));
   } catch (err) {
     console.warn("getRecurringExpenses error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -412,7 +400,7 @@ export async function getVariableExpenses(month: string): Promise<VariableExpens
     monthSchema.parse(month);
     const { supabase } = await getClinicId();
     const { start, end } = monthRange(month);
-    const [{ data: movs }, { data: labPays }, { data: settlements }, { data: payouts }] = await Promise.all([
+    const [{ data: movs, error: movsErr }, { data: labPays }, { data: settlements }, { data: payouts }] = await Promise.all([
       supabase
         .from("cash_movements")
         .select("id, date, amount, description, payment_method, category_id, cash_categories(name)")
@@ -427,6 +415,7 @@ export async function getVariableExpenses(month: string): Promise<VariableExpens
       supabase.from("dentist_settlements").select("cash_movement_id").not("cash_movement_id", "is", null),
       supabase.from("dentist_payouts").select("cash_movement_id").not("cash_movement_id", "is", null),
     ]);
+    if (movsErr) throw new Error(movsErr.message);
     const excluded = new Set([
       ...(labPays ?? []).map((r: any) => r.cash_movement_id),
       ...(settlements ?? []).map((r: any) => r.cash_movement_id),
@@ -445,7 +434,7 @@ export async function getVariableExpenses(month: string): Promise<VariableExpens
       }));
   } catch (err) {
     console.warn("getVariableExpenses error:", err);
-    return [];
+    throw err;
   }
 }
 

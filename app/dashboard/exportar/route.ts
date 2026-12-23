@@ -1,3 +1,4 @@
+import { PATIENT_INCOME_CATEGORY } from "@/lib/caja";
 import ExcelJS from "exceljs";
 import { createClient } from "@/lib/supabase/server";
 import { getMonthSummary, getRecurringExpenses } from "@/app/actions/resumen";
@@ -93,19 +94,21 @@ export async function GET(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return new Response("No autenticado", { status: 401 });
 
-  const [summary, recurring, allAppts, allOrders, { data: movs }] = await Promise.all([
+  const [summary, recurring, allAppts, allOrders, { data: movs, error: movsErr }] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getAppointments({ from: start, to: end }),
     getLabOrders(),
     supabase
       .from("cash_movements")
-      .select("date, type, amount, payment_method, description, cash_categories(name)")
+      .select("date, type, amount, payment_method, description, appointment_id, cash_categories(name)")
       .gte("date", start)
       .lt("date", end)
       .is("voided_at", null)
       .order("date"),
   ]);
+
+  if (movsErr) return new Response("No se pudo leer la caja. Intente de nuevo.", { status: 500 });
 
   const appts = allAppts.filter((a) => a.date >= start && a.date < end).sort((a, b) => a.date.localeCompare(b.date));
   const orders = allOrders
@@ -239,7 +242,8 @@ export async function GET(request: Request) {
     ((movs ?? []) as any[]).map((m) => ({
       fecha: toDate(m.date),
       tipo: m.type === "income" ? "Ingreso" : "Egreso",
-      categoria: m.cash_categories?.name ?? "",
+      categoria:
+        m.type === "income" && m.appointment_id ? PATIENT_INCOME_CATEGORY : m.cash_categories?.name ?? "",
       descripcion: m.description ?? "",
       medio: PAYMENT_METHOD_LABEL[m.payment_method] ?? m.payment_method ?? "",
       ingreso: m.type === "income" ? m.amount : null,

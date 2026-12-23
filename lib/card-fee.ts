@@ -1,3 +1,5 @@
+import { nextBankDay } from "./feriados";
+
 /**
  * Comisión que cobra la máquina de tarjetas (Transbank / POS) por cada pago
  * con débito o crédito. Se descuenta de lo que le queda a la clínica.
@@ -33,15 +35,10 @@ export function cardFeesByDay(payments: { date: string; amount: number; payment_
 }
 
 /**
- * Lo pagado con la máquina llega a la cuenta al día hábil siguiente
- * (viernes → lunes, sábado → lunes). No considera feriados.
+ * Lo pagado con la máquina llega a la cuenta al día hábil bancario siguiente
+ * (salta fines de semana, feriados y el 31 de diciembre).
  * Recibe y devuelve fechas "YYYY-MM-DD".
  */
 export function cardArrivalDate(paymentDate: string): string {
-  const [y, m, d] = paymentDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + 1));
-  const dow = dt.getUTCDay(); // 0 domingo, 6 sábado
-  if (dow === 6) dt.setUTCDate(dt.getUTCDate() + 2);
-  if (dow === 0) dt.setUTCDate(dt.getUTCDate() + 1);
-  return dt.toISOString().slice(0, 10);
+  return nextBankDay(paymentDate);
 }

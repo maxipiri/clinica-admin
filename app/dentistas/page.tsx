@@ -9,16 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default async function DentistasPage() {
-  let dentists: Dentist[] = [];
 
-  try {
-    const results = await Promise.allSettled([getDentists(false)]);
-    if (results[0].status === "fulfilled") {
-      dentists = results[0].value ?? [];
-    }
-  } catch (err) {
-    console.error("Error loading /dentistas:", err);
-  }
+  // Si algo falla se muestra el aviso de error (app/error.tsx), no una lista vacía
+  const [dentists] = await Promise.all([getDentists(false)]);
 
   return (
     <div className="space-y-4">

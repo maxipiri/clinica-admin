@@ -354,7 +354,7 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
               )}
 
               <p className="text-[11px] text-muted-foreground">
-                Lo de la máquina se suma al día hábil siguiente al pago (viernes y sábado → lunes). El efectivo se suma
+                Lo de la máquina se suma al día hábil siguiente al pago (salta fines de semana, feriados y el 31 de diciembre). El efectivo se suma
                 a la cuenta cuando aprietas &quot;Lo deposité&quot;.
               </p>
             </>
