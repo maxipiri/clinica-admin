@@ -13,6 +13,7 @@ import {
   completingPaymentId,
   dentistShareOfPayment,
   type PayMode,
+  type DentistPayDefaults,
 } from "@/lib/dentist-pay";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
@@ -363,10 +364,12 @@ async function syncLabOrder(
     if (appt.lab_order_id) {
       const { data: order } = await supabase
         .from("lab_orders")
-        .select("id, lab_paid")
+        .select("id, lab_paid, voided_at")
         .eq("id", appt.lab_order_id)
         .maybeSingle();
       if (!order || order.lab_paid) return;
+      // Orden anulada: ya no sirve; si el trabajo sigue teniendo costo, se crea una nueva
+      if (order.voided_at) return syncLabOrder(supabase, ctx, { ...appt, lab_order_id: null });
       if (!needsOrder) {
         await supabase
           .from("lab_orders")
@@ -665,6 +668,75 @@ export async function registerAppointmentPayment(data: {
 const appointmentUpdateSchema = appointmentSchema.omit({ paid_amount: true, payment_method: true });
 
 /**
+ * Lo que ya se pagó no puede cambiar en silencio: si al laboratorio o al doctor ya se le
+ * pagó y la edición cambia ese monto, se avisa y primero hay que anular ese pago.
+ */
+async function lockedByPayments(
+  supabase: Supa,
+  old: any,
+  next: z.infer<typeof appointmentUpdateSchema>
+): Promise<string | null> {
+  const usesLab = (c: string) => c === "prosthesis" || c === "implant";
+
+  if (old.lab_order_id && (next.lab_cost !== (old.lab_cost ?? 0) || (usesLab(old.category) && !usesLab(next.category)))) {
+    const { data: order, error } = await supabase
+      .from("lab_orders")
+      .select("lab_paid, voided_at")
+      .eq("id", old.lab_order_id)
+      .maybeSingle();
+    if (error) return error.message;
+    if (order?.lab_paid && !order.voided_at) {
+      return "Este trabajo ya se le pagó al laboratorio, por eso no se puede cambiar su costo. Primero anula ese pago en Laboratorio.";
+    }
+  }
+
+  const sameDentist = next.dentist_id === old.dentist_id;
+  const { data: dentists, error } = await supabase
+    .from("dentists")
+    .select("id, commission_pct, commission_base, pay_mode, fixed_fee")
+    .in("id", [old.dentist_id, next.dentist_id]);
+  if (error) return error.message;
+  const defaults = (id: string): DentistPayDefaults => {
+    const d = (dentists ?? []).find((x: any) => x.id === id) as any;
+    return {
+      pay_mode: d?.pay_mode ?? "commission",
+      fixed_fee: d?.fixed_fee ?? null,
+      commission_pct: Number(d?.commission_pct ?? 0),
+      commission_base: d?.commission_base ?? "gross",
+    };
+  };
+  const before = computeDentistPay(
+    {
+      base: old.amount,
+      lab_cost: old.lab_cost ?? 0,
+      supplies_cost: old.supplies_cost ?? 0,
+      dentist_pay_mode: old.dentist_pay_mode,
+      dentist_pct: old.dentist_pct != null ? Number(old.dentist_pct) : null,
+      dentist_fixed: old.dentist_fixed,
+    },
+    defaults(old.dentist_id)
+  );
+  const mode = next.dentist_pay_mode || null;
+  const after = computeDentistPay(
+    {
+      base: next.amount,
+      lab_cost: next.lab_cost,
+      supplies_cost: next.supplies_cost,
+      dentist_pay_mode: mode,
+      dentist_pct: mode === "commission" ? next.dentist_pct ?? null : null,
+      dentist_fixed: mode === "fixed" ? next.dentist_fixed ?? null : null,
+    },
+    defaults(next.dentist_id)
+  );
+  const samePay =
+    sameDentist &&
+    before === after &&
+    next.amount === old.amount &&
+    (next.category === "prosthesis") === (old.category === "prosthesis");
+  return samePay ? null : alreadyPaidToDentist(supabase, { appointment: old.id });
+}
+
+/**
  * Edita una atención ya registrada (datos, valor, costos y pago al dentista).
  * Los abonos NO se tocan aquí: se registran con "Abonar".
  */
@@ -681,10 +753,16 @@ export async function updateAppointment(
 
     const { data: appt, error: findError } = await supabase
       .from("appointments_work")
-      .select("id, paid_amount, lab_order_id")
+      .select(
+        `id, paid_amount, lab_order_id, amount, dentist_id, category, lab_cost, supplies_cost,
+         dentist_pay_mode, dentist_pct, dentist_fixed`
+      )
       .eq("id", id)
       .single();
     if (findError || !appt) return { error: "Atención no encontrada" };
+
+    const locked = await lockedByPayments(supabase, appt, parsed.data);
+    if (locked) return { error: locked };
 
     const amount = parsed.data.amount;
     if (amount < appt.paid_amount) {
