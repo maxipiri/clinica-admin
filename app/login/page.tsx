@@ -14,21 +14,7 @@ const loginSchema = z.object({
   password: z.string().min(6, "Mínimo 6 caracteres"),
 });
 
-const registerSchema = z
-  .object({
-    fullName: z.string().min(2, "Ingresa tu nombre completo"),
-    clinicName: z.string().min(2, "Ingresa el nombre de la clínica"),
-    email: z.string().email("Correo inválido"),
-    password: z.string().min(8, "Mínimo 8 caracteres"),
-    confirmPassword: z.string(),
-  })
-  .refine((d) => d.password === d.confirmPassword, {
-    message: "Las contraseñas no coinciden",
-    path: ["confirmPassword"],
-  });
-
 type LoginForm = z.infer<typeof loginSchema>;
-type RegisterForm = z.infer<typeof registerSchema>;
 
 // ─── Componente ──────────────────────────────────────────────────────────────
 
@@ -36,19 +22,12 @@ export default function LoginPage() {
   const router = useRouter();
   const supabase = createClient();
 
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // ── Formulario de Login ──
   const loginForm = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
-  });
-
-  // ── Formulario de Registro ──
-  const registerForm = useForm<RegisterForm>({
-    resolver: zodResolver(registerSchema),
   });
 
   // ── Handlers ──────────────────────────────────────────────────────────────
@@ -73,33 +52,6 @@ export default function LoginPage() {
     router.refresh();
   }
 
-  async function handleRegister(data: RegisterForm) {
-    setLoading(true);
-    setServerError(null);
-
-    const { error } = await supabase.auth.signUp({
-      email: data.email,
-      password: data.password,
-      options: {
-        data: {
-          full_name: data.fullName,
-          clinic_name: data.clinicName,
-        },
-      },
-    });
-
-    setLoading(false);
-    if (error) {
-      setServerError(error.message);
-      return;
-    }
-
-    setSuccessMsg(
-      "¡Cuenta creada! Revisa tu correo para confirmar tu dirección y luego inicia sesión."
-    );
-    setMode("login");
-  }
-
   // ─── UI ──────────────────────────────────────────────────────────────────
 
   return (
@@ -121,38 +73,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="login-tabs" role="tablist">
-          <button
-            role="tab"
-            aria-selected={mode === "login"}
-            id="tab-login"
-            className={`login-tab ${mode === "login" ? "login-tab--active" : ""}`}
-            onClick={() => { setMode("login"); setServerError(null); setSuccessMsg(null); }}
-          >
-            Iniciar sesión
-          </button>
-          <button
-            role="tab"
-            aria-selected={mode === "register"}
-            id="tab-register"
-            className={`login-tab ${mode === "register" ? "login-tab--active" : ""}`}
-            onClick={() => { setMode("register"); setServerError(null); setSuccessMsg(null); }}
-          >
-            Crear cuenta
-          </button>
-        </div>
-
-        {/* Mensaje de éxito */}
-        {successMsg && (
-          <div className="login-alert login-alert--success" role="alert">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18" aria-hidden="true">
-              <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm3.707-9.293a1 1 0 0 0-1.414-1.414L9 10.586 7.707 9.293a1 1 0 0 0-1.414 1.414l2 2a1 1 0 0 0 1.414 0l4-4z" clipRule="evenodd" />
-            </svg>
-            {successMsg}
-          </div>
-        )}
-
         {/* Error de servidor */}
         {serverError && (
           <div className="login-alert login-alert--error" role="alert">
@@ -164,7 +84,6 @@ export default function LoginPage() {
         )}
 
         {/* ── FORMULARIO LOGIN ─────────────────────────────────────────── */}
-        {mode === "login" && (
           <form
             id="form-login"
             onSubmit={loginForm.handleSubmit(handleLogin)}
@@ -218,120 +137,6 @@ export default function LoginPage() {
               )}
             </button>
           </form>
-        )}
-
-        {/* ── FORMULARIO REGISTRO ──────────────────────────────────────── */}
-        {mode === "register" && (
-          <form
-            id="form-register"
-            onSubmit={registerForm.handleSubmit(handleRegister)}
-            className="login-form"
-            noValidate
-          >
-            <div className="login-field">
-              <label htmlFor="reg-fullname" className="login-label">
-                Nombre completo
-              </label>
-              <input
-                id="reg-fullname"
-                type="text"
-                autoComplete="name"
-                className={`login-input ${registerForm.formState.errors.fullName ? "login-input--error" : ""}`}
-                placeholder="Dr. Juan Pérez"
-                {...registerForm.register("fullName")}
-              />
-              {registerForm.formState.errors.fullName && (
-                <p className="login-error">{registerForm.formState.errors.fullName.message}</p>
-              )}
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="reg-clinicname" className="login-label">
-                Nombre de la clínica
-              </label>
-              <input
-                id="reg-clinicname"
-                type="text"
-                autoComplete="organization"
-                className={`login-input ${registerForm.formState.errors.clinicName ? "login-input--error" : ""}`}
-                placeholder="Clínica Dental del Norte"
-                {...registerForm.register("clinicName")}
-              />
-              {registerForm.formState.errors.clinicName && (
-                <p className="login-error">{registerForm.formState.errors.clinicName.message}</p>
-              )}
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="reg-email" className="login-label">
-                Correo electrónico
-              </label>
-              <input
-                id="reg-email"
-                type="email"
-                autoComplete="email"
-                className={`login-input ${registerForm.formState.errors.email ? "login-input--error" : ""}`}
-                placeholder="tu@correo.cl"
-                {...registerForm.register("email")}
-              />
-              {registerForm.formState.errors.email && (
-                <p className="login-error">{registerForm.formState.errors.email.message}</p>
-              )}
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="reg-password" className="login-label">
-                Contraseña
-              </label>
-              <input
-                id="reg-password"
-                type="password"
-                autoComplete="new-password"
-                className={`login-input ${registerForm.formState.errors.password ? "login-input--error" : ""}`}
-                placeholder="Mínimo 8 caracteres"
-                {...registerForm.register("password")}
-              />
-              {registerForm.formState.errors.password && (
-                <p className="login-error">{registerForm.formState.errors.password.message}</p>
-              )}
-            </div>
-
-            <div className="login-field">
-              <label htmlFor="reg-confirm" className="login-label">
-                Confirmar contraseña
-              </label>
-              <input
-                id="reg-confirm"
-                type="password"
-                autoComplete="new-password"
-                className={`login-input ${registerForm.formState.errors.confirmPassword ? "login-input--error" : ""}`}
-                placeholder="Repite tu contraseña"
-                {...registerForm.register("confirmPassword")}
-              />
-              {registerForm.formState.errors.confirmPassword && (
-                <p className="login-error">{registerForm.formState.errors.confirmPassword.message}</p>
-              )}
-            </div>
-
-            <button
-              id="btn-register"
-              type="submit"
-              className="login-btn-primary"
-              disabled={loading}
-            >
-              {loading ? (
-                <span className="login-spinner" aria-label="Cargando" />
-              ) : (
-                "Crear cuenta"
-              )}
-            </button>
-
-            <p className="login-terms">
-              Al crear una cuenta aceptas nuestros términos de uso y política de privacidad.
-              Tus datos se protegen según la Ley 19.628.
-            </p>
-          </form>
-        )}
       </div>
 
       {/* Estilos scoped */}
