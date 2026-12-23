@@ -194,9 +194,9 @@ export function NuevaAtencionModal({
     setTreatmentId(t.id);
     setDescription(qty > 1 ? `${qty} × ${t.name}` : t.name);
     setAmount(String(t.default_price * qty));
-    // Con lista de precios manda el trabajo elegido; si no, el costo del catálogo
-    if (labList.length === 0) setLabCost(String(t.lab_cost * qty));
-    else setLabCost(String((labWork?.price ?? 0) * qty));
+    // Manda el trabajo elegido de la lista; el laboratorio habitual usa el costo del catálogo si no se elige uno
+    if (labWork) setLabCost(String(labWork.price * qty));
+    else setLabCost(String(labList.length === 0 || labId === defaultLabId ? t.lab_cost * qty : 0));
   }
 
   function changeLab(id: string) {
@@ -206,7 +206,7 @@ export function NuevaAtencionModal({
       setLabCost(String(editing.lab_cost));
       return;
     }
-    if (labPrices.some((p) => p.lab_id === id)) {
+    if (id !== defaultLabId && labPrices.some((p) => p.lab_id === id)) {
       setLabCost("0");
       return;
     }
@@ -221,7 +221,9 @@ export function NuevaAtencionModal({
       setLabCost(String(editing.lab_cost));
       return;
     }
-    setLabCost(String((p?.price ?? 0) * prosQty));
+    const t = prosthesisItems.find((x) => x.id === treatmentId);
+    if (!p && labId === defaultLabId) setLabCost(String((t?.lab_cost ?? 0) * prosQty));
+    else setLabCost(String((p?.price ?? 0) * prosQty));
   }
 
   /** Cambia la cantidad de prótesis: multiplica valor y laboratorio, y vuelve a las cuotas sugeridas. */
@@ -585,16 +587,22 @@ export function NuevaAtencionModal({
                   </div>
                   {labList.length > 0 && (
                     <div>
-                      <label htmlFor="at-lab-work" className={labelCls}>Trabajo que se le pide *</label>
+                      <label htmlFor="at-lab-work" className={labelCls}>
+                        Trabajo que se le pide {labId !== defaultLabId && "*"}
+                      </label>
                       <select
                         id="at-lab-work"
-                        required={!isEdit || labId !== startLabId}
+                        required={labId !== defaultLabId && (!isEdit || labId !== startLabId)}
                         value={labPriceId}
                         onChange={(e) => changeLabWork(e.target.value)}
                         className={inputCls}
                       >
                         <option value="">
-                          {isEdit && labId === startLabId ? "Dejar el costo actual" : "Seleccionar..."}
+                          {isEdit && labId === startLabId
+                            ? "Dejar el costo actual"
+                            : labId === defaultLabId
+                            ? "Según el tipo de prótesis"
+                            : "Seleccionar..."}
                         </option>
                         {labGroups.map((g) => (
                           <optgroup key={g} label={g}>
@@ -615,7 +623,7 @@ export function NuevaAtencionModal({
                   Este precio es &quot;desde&quot;: si el laboratorio cobra más, corrige el costo abajo.
                 </p>
               )}
-              {labList.length === 0 && selectedProsthesis && selectedProsthesis.lab_cost === 0 && (
+              {(labList.length === 0 || (labId === defaultLabId && !labWork)) && selectedProsthesis && selectedProsthesis.lab_cost === 0 && (
                 <p className="text-xs text-amber-600">
                   Esta prótesis no tiene costo de laboratorio cargado: escríbelo abajo.
                 </p>
