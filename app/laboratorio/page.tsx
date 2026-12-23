@@ -14,26 +14,14 @@ export const metadata: Metadata = {
 };
 
 export default async function LaboratorioPage() {
-  let labs: Lab[] = [];
-  let orders: LabOrder[] = [];
-  let billingSummaries: LabBillingSummary[] = [];
-  let labPrices: LabPrice[] = [];
 
-  try {
-    const results = await Promise.allSettled([
-      getLabs(false), // obtener laboratorios (activos e inactivos)
-      getLabOrders(),
-      getLabBillingSummary(),
-      getLabPrices(false),
-    ]);
-
-    if (results[0].status === "fulfilled") labs = results[0].value ?? [];
-    if (results[1].status === "fulfilled") orders = results[1].value ?? [];
-    if (results[2].status === "fulfilled") billingSummaries = results[2].value ?? [];
-    if (results[3].status === "fulfilled") labPrices = results[3].value ?? [];
-  } catch (err) {
-    console.error("Error loading /laboratorio data:", err);
-  }
+  // Si algo falla se muestra el aviso de error (app/error.tsx), no una lista vacía
+  const [labs, orders, billingSummaries, labPrices] = await Promise.all([
+    getLabs(false), // obtener laboratorios (activos e inactivos)
+    getLabOrders(),
+    getLabBillingSummary(),
+    getLabPrices(false),
+  ]);
 
   const overdueCount = (orders ?? []).filter((o) => o?.is_overdue).length;
 

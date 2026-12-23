@@ -183,7 +183,7 @@ function NewOrderModal({ labs, prices, onClose }: { labs: Lab[]; prices: LabPric
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
-  const today = new Date().toISOString().split("T")[0];
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
   const currentMonth = today.substring(0, 7);
   const [labId, setLabId] = useState("");
   const [workType, setWorkType] = useState("");
@@ -409,7 +409,7 @@ function StatusModal({ order, onClose }: { order: LabOrder; onClose: () => void 
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
-  const today = new Date().toISOString().split("T")[0];
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
