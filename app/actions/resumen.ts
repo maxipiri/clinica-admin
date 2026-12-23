@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { PERSONAL_CATEGORY, isPersonalCategory } from "@/lib/caja";
 import { getAppointments, type TreatmentCategory } from "@/app/actions/atenciones";
-import { cardFeesByDay } from "@/lib/card-fee";
+import { cardFees } from "@/lib/card-fee";
 import { computeDentistPay, completingPaymentId, dentistShareOfPayment } from "@/lib/dentist-pay";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
@@ -186,15 +186,14 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       paidByCat.set(cat, (paidByCat.get(cat) ?? 0) + p.amount);
     }
 
-    // La máquina cobra por día sobre el total vendido con tarjeta ese día
     const incomeMovs = ((movs ?? []) as any[]).filter((m) => m.type === "income");
     const incByDay = new Map<string, number>();
     for (const m of incomeMovs) incByDay.set(m.date, (incByDay.get(m.date) ?? 0) + m.amount);
     const income_days = [...incByDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, amount]) => ({ date, amount }));
-    card_fees = cardFeesByDay(incomeMovs);
-    // Detalle por día: la máquina cobra el 2,48% del total del día con tarjeta
+    card_fees = cardFees(incomeMovs);
+    // Detalle por día de lo que cobra la máquina
     const byDay = new Map<string, { date: string; amount: number; payment_method: string }[]>();
     for (const m of incomeMovs)
       if (m.payment_method === "debit" || m.payment_method === "credit")
@@ -204,7 +203,7 @@ export async function getMonthSummary(month: string): Promise<MonthSummary> {
       .map(([date, list]) => ({
         date,
         total: list.reduce((t, x) => t + x.amount, 0),
-        fee: cardFeesByDay(list),
+        fee: cardFees(list),
       }));
 
     // Lo que ya se les pagó a las doctoras de los pagos de este mes

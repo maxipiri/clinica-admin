@@ -234,7 +234,7 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
               <div className="space-y-1 text-xs">
                 <Row label="Saldo anotado" value={s.base.amount} />
                 {s.card_in > 0 && <Row label="+ Llegó de la máquina" value={s.card_in} />}
-                {s.card_fees > 0 && <Row label={`− Comisión máquina (${CARD_FEE_LABEL} por día)`} value={-s.card_fees} />}
+                {s.card_fees > 0 && <Row label={`− Comisión máquina (${CARD_FEE_LABEL})`} value={-s.card_fees} />}
                 {s.transfer_in > 0 && <Row label="+ Transferencias recibidas" value={s.transfer_in} />}
                 {s.deposits > 0 && <Row label="+ Efectivo depositado" value={s.deposits} />}
                 {s.bank_out > 0 && <Row label="− Gastos pagados desde la cuenta" value={-s.bank_out} />}

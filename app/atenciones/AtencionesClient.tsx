@@ -782,7 +782,7 @@ export function AtencionesClient({
                           )}
                           {a.card_fee > 0 && (
                             <div className="flex justify-between">
-                              <span className="text-muted-foreground">Máquina ({CARD_FEE_LABEL}, pagos con tarjeta)</span>
+                              <span className="text-muted-foreground">Máquina ({CARD_FEE_LABEL})</span>
                               <span className="font-mono text-rose-600">−{formatCLP(a.card_fee)}</span>
                             </div>
                           )}

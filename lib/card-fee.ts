@@ -1,11 +1,13 @@
 import { nextBankDay } from "./feriados";
 
 /**
- * Comisión que cobra la máquina de tarjetas (Transbank / POS) por cada pago
- * con débito o crédito. Se descuenta de lo que le queda a la clínica.
- * Para cambiar el porcentaje, editar solo este valor.
+ * Comisión que cobra la máquina TUU por cada venta con débito o crédito:
+ * 1,49% + $99, más IVA. Comprobado con las ventas y los depósitos reales de diciembre de 2026.
+ * Si la TUU cambia la tarifa, editar solo estos valores.
  */
-export const CARD_FEE_PCT = 2.48;
+const FEE_PCT = 1.49;
+const FEE_FIXED = 99;
+const IVA = 0.19;
 
 export function isCardPayment(method: string | null | undefined): boolean {
   return method === "debit" || method === "credit";
@@ -13,25 +15,17 @@ export function isCardPayment(method: string | null | undefined): boolean {
 
 /** Comisión en pesos de un pago (0 si no es débito ni crédito). */
 export function cardFee(amount: number, method: string | null | undefined): number {
-  return isCardPayment(method) ? Math.round((amount * CARD_FEE_PCT) / 100) : 0;
+  if (!isCardPayment(method) || amount <= 0) return 0;
+  const neto = Math.round((amount * FEE_PCT) / 100 + FEE_FIXED);
+  return Math.min(amount, Math.round(neto * (1 + IVA)));
 }
 
-/** "2,48%" para mostrar en pantalla. */
-export const CARD_FEE_LABEL = `${String(CARD_FEE_PCT).replace(".", ",")}%`;
+/** Para mostrar en pantalla. */
+export const CARD_FEE_LABEL = "1,49% + $99 por venta, más IVA";
 
-/**
- * La máquina cobra por DÍA: el 2,48% del total vendido con tarjeta ese día.
- * Recibe los pagos (fecha, monto, medio) y suma la comisión de cada día.
- */
-export function cardFeesByDay(payments: { date: string; amount: number; payment_method: string | null }[]): number {
-  const perDay = new Map<string, number>();
-  for (const p of payments) {
-    if (!isCardPayment(p.payment_method)) continue;
-    perDay.set(p.date, (perDay.get(p.date) ?? 0) + p.amount);
-  }
-  let total = 0;
-  for (const dayTotal of perDay.values()) total += Math.round((dayTotal * CARD_FEE_PCT) / 100);
-  return total;
+/** Suma la comisión de cada pago con tarjeta. */
+export function cardFees(payments: { amount: number; payment_method: string | null }[]): number {
+  return payments.reduce((t, p) => t + cardFee(p.amount, p.payment_method), 0);
 }
 
 /**

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getClinicId } from "@/lib/supabase/clinic";
-import { cardFeesByDay, isCardPayment, cardArrivalDate } from "@/lib/card-fee";
+import { cardFees, isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 
 /**
  * Saldo en cuenta: parte del saldo real del banco que anota el usuario y desde
@@ -190,7 +190,9 @@ export async function getBankStatus(): Promise<BankStatus> {
         if (!counts) continue;
         // Pasó por la cuenta antes del saldo, pero se anotó después: ya venía en ese saldo.
         // (Los gastos fijos se cargan con fecha 1 aunque se paguen otro día, así que esos sí cuentan.)
-        if (!isCash && !m.recurring_expense_id && m.date < base.date) continue;
+        // Con el efectivo es igual: lo de antes del conteo ya estaba contado (o ya se había depositado).
+        const desde = isCash ? cashBase?.date ?? base.date : base.date;
+        if (!m.recurring_expense_id && m.date < desde) continue;
       }
       const sign = m.type === "income" ? 1 : -1;
       if (isCash) {
@@ -238,7 +240,7 @@ export async function getBankStatus(): Promise<BankStatus> {
       }
     }
 
-    const card_fees = cardFeesByDay(cardPays);
+    const card_fees = cardFees(cardPays);
     const pendingByArrival = new Map<string, { date: string; amount: number; payment_method: string }[]>();
     for (const p of pendingPays) {
       const a = cardArrivalDate(p.date);
@@ -249,7 +251,7 @@ export async function getBankStatus(): Promise<BankStatus> {
       .map(([arrives, pays]) => ({
         arrives,
         gross: pays.reduce((t, p) => t + p.amount, 0),
-        fee: cardFeesByDay(pays),
+        fee: cardFees(pays),
       }));
     const expected = base.amount + card_in - card_fees + transfer_in - bank_out + deposits - withdrawals;
     const cash = (cashBase?.amount ?? 0) + cash_in - cash_out - depositsCash + withdrawalsCash;

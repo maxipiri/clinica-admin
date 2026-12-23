@@ -1,7 +1,7 @@
 "use server";
 
 import { getClinicId } from "@/lib/supabase/clinic";
-import { cardFeesByDay } from "@/lib/card-fee";
+import { cardFees } from "@/lib/card-fee";
 import { cruzar, traerVentas, type CardPayment, type TuuSale } from "@/lib/tuu";
 
 export type TuuStatus = {
@@ -82,9 +82,7 @@ export async function getTuuStatus(month: string): Promise<TuuStatus> {
       sales: sales.length,
       total: sales.reduce((t, s) => t + s.amount, 0),
       fee_real: conComision.length > 0 ? conComision.reduce((t, s) => t + (s.fee ?? 0), 0) : null,
-      fee_estimated: cardFeesByDay(
-        conComision.map((s) => ({ date: s.date, amount: s.amount, payment_method: s.type }))
-      ),
+      fee_estimated: cardFees(conComision.map((s) => ({ amount: s.amount, payment_method: s.type }))),
       matched: c.matched.reduce((t, m) => t + m.sales.length, 0),
       missing: c.onlyTuu,
       extra: c.onlyApp,
