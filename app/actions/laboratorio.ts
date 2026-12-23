@@ -491,12 +491,36 @@ export async function voidLabOrder(
   try {
     if (!reason.trim()) return { error: "El motivo es obligatorio" };
     const { supabase } = await getClinicId();
+
+    const [{ data: order, error: findErr }, { data: appt, error: apptErr }] = await Promise.all([
+      supabase.from("lab_orders").select("id, lab_paid, voided_at").eq("id", id).single(),
+      supabase
+        .from("appointments_work")
+        .select("id, lab_cost")
+        .eq("lab_order_id", id)
+        .is("voided_at", null)
+        .gt("lab_cost", 0)
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (findErr || !order) return { error: "Orden no encontrada" };
+    if (apptErr) return { error: apptErr.message };
+    if (order.voided_at) return { error: "Esta orden ya estaba anulada" };
+    if (order.lab_paid) return { error: "Esta orden ya se le pagó al laboratorio. Primero anula ese pago." };
+    if (appt) {
+      return {
+        error:
+          "Esta orden viene de una atención. Para quitarla, entra a Atenciones, toca el lápiz y deja el costo de laboratorio en 0.",
+      };
+    }
+
     const { error } = await supabase
       .from("lab_orders")
       .update({ voided_at: new Date().toISOString(), void_reason: reason.trim() })
       .eq("id", id);
     if (error) return { error: error.message };
     revalidatePath("/laboratorio");
+    revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {
     return { error: (e as Error).message };
