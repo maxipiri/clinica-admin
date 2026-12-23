@@ -51,7 +51,8 @@ export function leerVenta(r: any): TuuSale | null {
   const neto = entero(r?.extraData?.amountWithoutCommission);
   const fee = com && com > 0 ? com : neto && neto > 0 && neto < amount ? amount - neto : null;
   return {
-    id: String(r?.saleId ?? r?.sequenceNumber ?? `${cuando.date}-${cuando.time}-${amount}`),
+    // saleId y sequenceNumber pueden venir vacíos o repetidos en ventas distintas: por sí solos no identifican
+    id: [r?.saleId, r?.sequenceNumber, r?.paymentDataTime ?? r?.paymentDateTime, amount].map((x) => String(x ?? "")).join("|"),
     ...cuando,
     amount,
     fee: fee !== null && fee < amount ? fee : null,
@@ -59,9 +60,14 @@ export function leerVenta(r: any): TuuSale | null {
   };
 }
 
-/** Trae las ventas de un período (máximo un mes por consulta). */
-export async function traerVentas(apiKey: string, from: string, to: string): Promise<TuuSale[]> {
+/** Trae las ventas de un período (máximo un mes por consulta) y cuántas quedaron fuera (anuladas o rechazadas). */
+export async function traerVentas(
+  apiKey: string,
+  from: string,
+  to: string
+): Promise<{ sales: TuuSale[]; skipped: number }> {
   const ventas = new Map<string, TuuSale>();
+  let skipped = 0;
   for (let page = 1; page <= MAX_PAGES; page++) {
     let res: Response;
     try {
@@ -84,12 +90,14 @@ export async function traerVentas(apiKey: string, from: string, to: string): Pro
     for (const r of reports) {
       const v = leerVenta(r);
       if (v) ventas.set(v.id, v);
+      else skipped++;
     }
     const totalPages = Number(body?.content?.totalPages) || 0;
     if (reports.length === 0 || page >= totalPages) break;
     if (page === MAX_PAGES) throw new Error("Hay demasiadas ventas en el período para revisarlas de una vez.");
   }
-  return [...ventas.values()].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+  const sales = [...ventas.values()].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+  return { sales, skipped };
 }
 
 export type Cruce = {
