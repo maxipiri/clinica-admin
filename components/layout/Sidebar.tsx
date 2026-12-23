@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   ChevronDown,
   BarChart3,
+  CreditCard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ const navItems = [
 
 // Pestaña Admin: lo que se usa de vez en cuando
 export const adminItems = [
+  { href: "/maquina", label: "Máquina TUU", icon: CreditCard },
   { href: "/liquidaciones", label: "Liquidaciones", icon: Receipt },
   { href: "/pacientes", label: "Pacientes", icon: Users },
   { href: "/dentistas", label: "Dentistas", icon: UserRound },
