@@ -198,7 +198,7 @@ export default async function DashboardPage({
     { label: "Pagaron los pacientes este mes", value: summary.paid, show: true },
     { label: "Otros ingresos", value: summary.other_income, show: summary.other_income !== 0 },
     {
-      label: `Comisión de la máquina (${CARD_FEE_LABEL} del total del día con tarjeta)`,
+      label: `Comisión de la máquina (${CARD_FEE_LABEL})`,
       value: -summary.card_fees || 0,
       show: true,
       note: summary.card_fee_days
