@@ -37,6 +37,8 @@ import { reservaProtesis } from "@/lib/disponible";
 import { proximaCuota } from "@/lib/cuotas";
 import { isPersonalCategory } from "@/lib/caja";
 import { LabAtrasado } from "./LabAtrasado";
+import { AvisoTuu } from "./AvisoTuu";
+import { Suspense } from "react";
 import { DetalleCompleto } from "@/components/DetalleCompleto";
 import { isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 import { SaldoCuenta } from "./SaldoCuenta";
@@ -250,6 +252,9 @@ export default async function DashboardPage({
           Anota el saldo de tu cuenta del banco en el panel de abajo para ver cuánta plata tienes disponible.
         </p>
       )}
+      <Suspense fallback={null}>
+        <AvisoTuu month={todayCL.slice(0, 7)} />
+      </Suspense>
       <LabAtrasado items={labAtrasados.map((o) => ({ id: o.id, patient: o.patient_name, work: o.work_type, lab: o.lab_name ?? "laboratorio", days: o.days_total }))} />
       <SaldoCuenta status={bank} />
 

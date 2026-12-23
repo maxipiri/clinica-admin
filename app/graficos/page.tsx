@@ -40,7 +40,7 @@ function BarrasHorizontales({ items, color }: { items: { label: string; value: n
   return (
     <div className="space-y-2">
       {items.map((i) => (
-        <div key={i.label} className="grid grid-cols-[110px_1fr_auto] items-center gap-2 text-sm" title={formatCLP(i.value)}>
+        <div key={i.label} className="grid grid-cols-[92px_minmax(0,1fr)_auto] sm:grid-cols-[110px_minmax(0,1fr)_auto] items-center gap-2 text-sm" title={formatCLP(i.value)}>
           <span className="text-muted-foreground truncate">{i.label}</span>
           <div className="h-5 rounded bg-muted overflow-hidden">
             <div className="h-full rounded" style={{ width: `${(i.value / max) * 100}%`, background: color }} />
@@ -139,9 +139,9 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
             <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: NARANJO }} />Salió</span>
           </div>
         </div>
-        <div className="flex items-end gap-4 h-48 border-b border-border px-1">
+        <div className="flex items-end gap-2 sm:gap-4 h-48 border-b border-border px-1">
           {serie.map((s) => (
-            <div key={s.m} className="flex-1 flex items-end justify-center gap-1 h-full">
+            <div key={s.m} className="flex-1 min-w-0 flex items-end justify-center gap-1 h-full">
               <div
                 className="w-full max-w-7 rounded-t"
                 style={{ height: `${(s.entradas / maxMes) * 100}%`, background: AZUL }}
@@ -155,10 +155,10 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
             </div>
           ))}
         </div>
-        <div className="flex gap-4 px-1 mt-1">
+        <div className="flex gap-2 sm:gap-4 px-1 mt-1">
           {serie.map((s) => (
-            <div key={s.m} className="flex-1 text-center">
-              <p className="text-xs font-semibold text-foreground">{monthShort(s.m)}</p>
+            <div key={s.m} className="flex-1 min-w-0 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-foreground">{monthShort(s.m)}</p>
               <p className="text-[11px]" style={{ color: s.ganancia >= 0 ? VERDE : "#e11d48" }}>
                 {s.ganancia >= 0 ? "+" : "−"}
                 {miles(Math.abs(s.ganancia))}
@@ -178,12 +178,13 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
         {dias.length === 0 ? (
           <p className="text-sm text-muted-foreground">Sin entradas este mes.</p>
         ) : (
-          <>
+          <div className="overflow-x-auto pb-1">
+            <div className="w-fit min-w-full">
             <div className="flex items-end gap-1.5 h-40 border-b border-border px-1">
               {dias.map((d) => (
                 <div
                   key={d.date}
-                  className="flex-1 max-w-10 rounded-t"
+                  className="flex-1 min-w-8 max-w-10 rounded-t"
                   style={{ height: `${(d.amount / maxDia) * 100}%`, background: AZUL }}
                   title={`${d.date.slice(8, 10)}/${d.date.slice(5, 7)}: ${formatCLP(d.amount)}`}
                 />
@@ -191,13 +192,14 @@ export default async function GraficosPage({ searchParams }: { searchParams: Pro
             </div>
             <div className="flex gap-1.5 px-1 mt-1">
               {dias.map((d) => (
-                <div key={d.date} className="flex-1 max-w-10 text-center">
+                <div key={d.date} className="flex-1 min-w-8 max-w-10 text-center">
                   <p className="text-[11px] text-muted-foreground">{d.date.slice(8, 10)}/{d.date.slice(5, 7)}</p>
                   <p className="text-[10px] font-mono">{miles(d.amount)}</p>
                 </div>
               ))}
             </div>
-          </>
+            </div>
+          </div>
         )}
       </div>
 

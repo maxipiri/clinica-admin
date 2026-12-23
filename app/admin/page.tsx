@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldCheck, Receipt, Users, UserRound, Tags, BarChart3 } from "lucide-react";
+import { ShieldCheck, Receipt, Users, UserRound, Tags, BarChart3, CreditCard, FlaskConical } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -8,6 +8,8 @@ export const metadata: Metadata = {
 
 const items = [
   { href: "/graficos", label: "Gráficos", desc: "Entradas y salidas mes a mes", icon: BarChart3 },
+  { href: "/laboratorio", label: "Laboratorio", desc: "Órdenes, cuentas por pagar y precios", icon: FlaskConical },
+  { href: "/maquina", label: "Máquina TUU", desc: "Ventas de la máquina contra lo anotado", icon: CreditCard },
   { href: "/liquidaciones", label: "Liquidaciones", desc: "Pago a doctores y lo ya pagado", icon: Receipt },
   { href: "/pacientes", label: "Pacientes", desc: "Datos y celulares de los pacientes", icon: Users },
   { href: "/dentistas", label: "Dentistas", desc: "Doctores y sus porcentajes", icon: UserRound },
