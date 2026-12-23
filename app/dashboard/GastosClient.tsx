@@ -10,6 +10,7 @@ import { PAYMENT_METHOD_LABEL } from "@/app/atenciones/categories";
 import {
   addVariableExpense,
   voidVariableExpense,
+  setExpensePersonal,
   type ExpenseCategory,
   type VariableExpense,
 } from "@/app/actions/resumen";
@@ -201,6 +202,16 @@ export function GastosClient({
                   <p className="font-medium text-foreground truncate">{i.description}</p>
                   <p className="text-xs text-muted-foreground">
                     {shortDate(i.date)} · {i.category_name ?? "Sin categoría"} · {PAYMENT_METHOD_LABEL[i.payment_method] ?? i.payment_method}
+                    {" · "}
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => run(() => setExpensePersonal(i.id, true))}
+                      className="text-primary hover:underline disabled:opacity-50"
+                      title="Pasarlo a Tus retiros: no cuenta como gasto de la clínica"
+                    >
+                      Es personal
+                    </button>
                   </p>
                 </div>
                 {voiding === i.id ? (

@@ -34,6 +34,9 @@ import { CierreMes } from "./CierreMes";
 import { getLabOrders } from "@/app/actions/laboratorio";
 import { getOldDentistDebts } from "@/app/actions/liquidaciones";
 import { reservaProtesis } from "@/lib/disponible";
+import { proximaCuota } from "@/lib/cuotas";
+import { isPersonalCategory } from "@/lib/caja";
+import { LabAtrasado } from "./LabAtrasado";
 import { DetalleCompleto } from "@/components/DetalleCompleto";
 import { isCardPayment, cardArrivalDate } from "@/lib/card-fee";
 import { SaldoCuenta } from "./SaldoCuenta";
@@ -78,7 +81,7 @@ export default async function DashboardPage({
   const { mes } = await searchParams;
   const month = mes && /^\d{4}-\d{2}$/.test(mes) ? mes : currentMonthCL();
   const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
-  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labUnpaid, nombre, movsHoy, oldDebts] = await Promise.all([
+  const [summary, recurring, variables, expenseCats, allAppts, bank, paidIncomeIds, labOrders, nombre, movsHoy, oldDebts] = await Promise.all([
     getMonthSummary(month),
     getRecurringExpenses(month),
     getVariableExpenses(month),
@@ -86,13 +89,14 @@ export default async function DashboardPage({
     getAppointments(),
     getBankStatus(),
     getPaidIncomeIds(),
-    getLabOrders({ onlyUnpaid: true }),
+    getLabOrders(),
     getMyFirstName(),
     getMovementsByDate(todayStr),
     getOldDentistDebts(),
   ]);
-  const labPorPagar = labUnpaid.filter((o) => o.status !== "cancelled");
-  const labPorPagarIds = new Set(labPorPagar.map((o) => o.id));
+  const labPorPagar = labOrders.filter((o) => !o.lab_paid && o.status !== "cancelled");
+  const labById = new Map(labOrders.map((o) => [o.id, o]));
+  const labAtrasados = labOrders.filter((o) => o.is_overdue);
   // Prótesis que todavía no terminan de pagarse (de cualquier mes)
   const protesis: ProtesisItem[] = allAppts
     .filter((a) => a.category === "prosthesis" && a.paid_amount < a.amount)
@@ -106,7 +110,12 @@ export default async function DashboardPage({
       lab: a.lab_cost,
       dentist: a.dentist_name ?? "Doctor",
       dentistPay: a.dentist_pay,
-      labPaid: !!a.lab_order_id && !labPorPagarIds.has(a.lab_order_id),
+      labPaid: !!(a.lab_order_id && labById.get(a.lab_order_id)?.lab_paid),
+      cuota: proximaCuota(
+        a.payment_plan,
+        a.paid_amount,
+        (labById.get(a.lab_order_id ?? "")?.events ?? []).map((e) => e.stage ?? "")
+      ),
       hasOrder: !!a.lab_order_id,
     }))
     .sort((x, y) => x.date.localeCompare(y.date));
@@ -205,6 +214,7 @@ export default async function DashboardPage({
           ? `Ya pagado completo (${formatCLP(summary.dentists_paid)}).`
           : `Ya pagado ${formatCLP(summary.dentists_paid)} · falta pagarles ${formatCLP(summary.dentists - summary.dentists_paid)}.`,
     },
+    { label: "Descuentos hechos a doctores", value: summary.dentist_discounts, show: summary.dentist_discounts > 0 },
     { label: "Laboratorio (prótesis terminadas y lo facturado este mes)", value: -summary.lab || 0, show: true },
     { label: "Insumos", value: -summary.supplies || 0, show: summary.supplies !== 0 },
     { label: "Gastos (fijos y otros)", value: -summary.expenses || 0, show: true },
@@ -240,6 +250,7 @@ export default async function DashboardPage({
           Anota el saldo de tu cuenta del banco en el panel de abajo para ver cuánta plata tienes disponible.
         </p>
       )}
+      <LabAtrasado items={labAtrasados.map((o) => ({ id: o.id, patient: o.patient_name, work: o.work_type, lab: o.lab_name ?? "laboratorio", days: o.days_total }))} />
       <SaldoCuenta status={bank} />
 
       <DetalleCompleto>
@@ -348,6 +359,26 @@ export default async function DashboardPage({
                   <Monto k="detalle" value={summary.clinic_keeps} />
                 </span>
               </div>
+              {summary.withdrawals > 0 && (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Tus retiros personales</span>
+                    <span className="font-mono text-rose-600">
+                      <Monto k="detalle" value={-summary.withdrawals} negative />
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-bold">
+                    <span>Queda después de tus retiros</span>
+                    <span className="font-mono">
+                      <Monto
+                        k="detalle"
+                        value={summary.clinic_keeps - summary.withdrawals}
+                        negative={summary.clinic_keeps < summary.withdrawals}
+                      />
+                    </span>
+                  </div>
+                </>
+              )}
               <p className="text-xs text-muted-foreground pt-2">
                 Todo se cuenta en el mes en que entra o sale la plata. Prótesis: el abono entra el mes en que se abona; al
                 terminarla entra el saldo y salen el laboratorio y la parte completa del doctor.
@@ -403,9 +434,15 @@ export default async function DashboardPage({
         </div>
 
         <div className="space-y-4">
-          <SugerenciaSueldo production={summary.paid} profit={summary.clinic_keeps} />
+          <SugerenciaSueldo
+            production={summary.paid}
+            profit={summary.clinic_keeps}
+            withdrawals={summary.withdrawals}
+            items={variables.filter((v) => isPersonalCategory(v.category_name))}
+            month={month}
+          />
           <ProtesisEnCurso items={protesis} />
-          <GastosClient month={month} monthName={name} items={variables} categories={expenseCats} />
+          <GastosClient month={month} monthName={name} items={variables.filter((v) => !isPersonalCategory(v.category_name))} categories={expenseCats} />
           <GastosFijosClient month={month} monthName={name} items={recurring} />
 
           <div className="grid grid-cols-2 gap-2">

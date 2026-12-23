@@ -1,20 +1,47 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { HandCoins } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { HandCoins, PlusCircle } from "lucide-react";
 import { Monto, OjoMonto } from "@/components/MontosPrivados";
 import { usePlegado, BotonPlegar } from "@/components/Plegable";
 import { cn } from "@/lib/utils";
+import { PAYMENT_METHOD_LABEL } from "@/app/atenciones/categories";
+import { PERSONAL_CATEGORY } from "@/lib/caja";
+import { addVariableExpense, setExpensePersonal, type VariableExpense } from "@/app/actions/resumen";
 
 const PCT_KEY = "clinica-admin:sueldo-maxi-pct";
+const inputCls =
+  "w-full px-2.5 py-1.5 bg-background border border-border rounded-lg outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-sm";
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**
- * Solo una SUGERENCIA: cuánto podría retirar Maxi este mes (un % de las ventas).
- * No descuenta nada de la ganancia real; muestra cómo quedaría la clínica si lo hace.
+ * Lo que retira el dueño para sus cosas. Sale de la cuenta, pero no es gasto de la clínica:
+ * se compara con un sueldo sugerido (un % de lo que pagaron los pacientes).
  */
-export function SugerenciaSueldo({ production, profit }: { production: number; profit: number }) {
+export function SugerenciaSueldo({
+  production,
+  profit,
+  withdrawals,
+  items,
+  month,
+}: {
+  production: number;
+  profit: number;
+  /** Todos los retiros del mes (incluye gastos fijos marcados como personales) */
+  withdrawals: number;
+  items: VariableExpense[];
+  month: string;
+}) {
+  const router = useRouter();
   const { collapsed, toggle } = usePlegado("dash-sueldo-maxi");
   const [pct, setPct] = useState(10);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+  const fechaInicial = today.startsWith(month) ? today : `${month}-01`;
+  const [form, setForm] = useState({ amount: "", description: "", date: fechaInicial, payment_method: "transfer" });
 
   useEffect(() => {
     try {
@@ -35,72 +62,188 @@ export function SugerenciaSueldo({ production, profit }: { production: number; p
     }
   }
 
+  function run(fn: () => Promise<{ error: string | null }>, ok?: () => void) {
+    setError(null);
+    startTransition(async () => {
+      const res = await fn();
+      if (res.error) setError(res.error);
+      else {
+        ok?.();
+        router.refresh();
+      }
+    });
+  }
+
   const sueldo = Math.round((production * pct) / 100);
-  const queda = profit - sueldo;
+  const porRetirar = sueldo - withdrawals;
+  const queda = profit - withdrawals;
+  const fijos = withdrawals - items.reduce((t, i) => t + i.amount, 0);
 
   return (
-    <div className="bg-card border border-emerald-200 rounded-xl">
-      <div className={cn("px-4 py-2.5 flex items-center justify-between gap-2", !collapsed && "border-b border-emerald-100")}>
+    <div className="bg-card border border-emerald-200 dark:border-emerald-900 rounded-xl">
+      <div className={cn("px-4 py-2.5 flex items-center justify-between gap-2", !collapsed && "border-b border-emerald-100 dark:border-emerald-900")}>
         <h2 className="font-bold text-foreground flex items-center gap-1">
           <BotonPlegar collapsed={collapsed} onClick={toggle} className="-ml-2" />
           <HandCoins className="w-4 h-4 text-emerald-600" />
           <button type="button" onClick={toggle} className="hover:underline">
-            Sugerencia: tu sueldo
+            Tus retiros
           </button>
           <OjoMonto k="maxi" />
         </h2>
-        {collapsed && (
-          <span className="text-sm font-mono font-semibold text-emerald-700">
-            <Monto k="maxi" value={sueldo} />
+        {collapsed ? (
+          <span className="text-sm font-mono font-semibold">
+            <Monto k="maxi" value={withdrawals} />
           </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setAdding((v) => !v);
+              setForm((f) => ({ ...f, date: fechaInicial }));
+            }}
+            className="text-xs font-semibold text-primary inline-flex items-center gap-1 hover:underline"
+          >
+            <PlusCircle className="w-3.5 h-3.5" /> Anotar retiro
+          </button>
         )}
       </div>
 
       {!collapsed && (
-        <div className="p-4 space-y-2 text-sm">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Pagaron los pacientes este mes</span>
-            <span className="font-mono">
-              <Monto k="maxi" value={production} />
-            </span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground flex items-center gap-1">
-              Para Maxi
+        <>
+          {error && <p className="px-4 pt-3 text-xs text-rose-600">{error}</p>}
+          {adding && (
+            <div className="p-3 space-y-2 border-b border-border bg-muted/40">
               <input
-                type="number"
-                min={0}
-                max={100}
-                step={0.5}
-                value={pct}
-                onChange={(e) => changePct(e.target.value)}
-                className="w-14 px-1.5 py-0.5 bg-background border border-border rounded text-xs text-center font-mono"
-                aria-label="Porcentaje sugerido"
+                className={inputCls}
+                placeholder="Para qué (ej: almuerzo, supermercado)"
+                aria-label="Detalle del retiro"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
-              %
-            </span>
-            <span className="font-mono font-bold text-emerald-700">
-              <Monto k="maxi" value={sueldo} />
-            </span>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  className={cn(inputCls, "font-mono")}
+                  type="number"
+                  min="1"
+                  placeholder="Monto"
+                  aria-label="Monto"
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                />
+                <input
+                  className={inputCls}
+                  type="date"
+                  max={today}
+                  aria-label="Fecha"
+                  value={form.date}
+                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                />
+                <select
+                  className={inputCls}
+                  aria-label="Medio de pago"
+                  value={form.payment_method}
+                  onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
+                >
+                  {Object.entries(PAYMENT_METHOD_LABEL).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={isPending || !form.amount}
+                  onClick={() =>
+                    run(
+                      () => addVariableExpense({ ...form, amount: Number(form.amount), category: PERSONAL_CATEGORY }),
+                      () => {
+                        setAdding(false);
+                        setForm((f) => ({ ...f, amount: "", description: "" }));
+                      }
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+                >
+                  Guardar retiro
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(items.length > 0 || fijos > 0) && (
+            <div className="divide-y divide-border border-b border-border">
+              {items.map((i) => (
+                <div key={i.id} className="px-4 py-2 flex items-center justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="truncate text-foreground">{i.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {ddmm(i.date)} ·{" "}
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => run(() => setExpensePersonal(i.id, false))}
+                        className="text-primary hover:underline disabled:opacity-50"
+                      >
+                        Es de la clínica
+                      </button>
+                    </p>
+                  </div>
+                  <span className="font-mono font-semibold shrink-0">
+                    <Monto k="maxi" value={i.amount} />
+                  </span>
+                </div>
+              ))}
+              {fijos > 0 && (
+                <div className="px-4 py-2 flex justify-between text-sm">
+                  <span className="text-muted-foreground">Gastos fijos personales</span>
+                  <span className="font-mono font-semibold">
+                    <Monto k="maxi" value={fijos} />
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="p-4 space-y-2 text-sm">
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-muted-foreground flex items-center gap-1">
+                Sueldo sugerido
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  value={pct}
+                  onChange={(e) => changePct(e.target.value)}
+                  className="w-14 px-1.5 py-0.5 bg-background border border-border rounded text-xs text-center font-mono"
+                  aria-label="Porcentaje sugerido"
+                />
+                %
+              </span>
+              <span className="font-mono"><Monto k="maxi" value={sueldo} /></span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Ya retiraste</span>
+              <span className="font-mono"><Monto k="maxi" value={withdrawals} /></span>
+            </div>
+            <div className="flex justify-between font-semibold">
+              <span>{porRetirar >= 0 ? "Te falta retirar" : "Te pasaste por"}</span>
+              <span className={cn("font-mono", porRetirar < 0 ? "text-rose-600" : "text-emerald-700 dark:text-emerald-500")}>
+                <Monto k="maxi" value={Math.abs(porRetirar)} />
+              </span>
+            </div>
+            <div className="flex justify-between border-t border-border pt-2 font-semibold">
+              <span>Queda en la clínica</span>
+              <span className={cn("font-mono", queda < 0 && "text-rose-600")}>
+                <Monto k="maxi" value={queda} negative={queda < 0} />
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground pt-1">
+              El sueldo es el {pct}% de lo que pagaron los pacientes. Antes de retirar, mira que alcance en
+              &quot;Disponible para usar&quot;.
+            </p>
           </div>
-          <div className="flex justify-between border-t border-border pt-2">
-            <span className="text-muted-foreground">Le queda a la clínica (sin tocar)</span>
-            <span className="font-mono">
-              <Monto k="maxi" value={profit} />
-            </span>
-          </div>
-          <div className="flex justify-between font-semibold">
-            <span>Si te pagas, la clínica queda con</span>
-            <span className={cn("font-mono", queda >= 0 ? "text-foreground" : "text-rose-600")}>
-              <Monto k="maxi" value={queda} />
-            </span>
-          </div>
-          <p className={cn("text-xs pt-1", queda >= 0 ? "text-muted-foreground" : "text-rose-600")}>
-            {queda >= 0
-              ? "Es solo una sugerencia: no se descuenta de nada. Si decides retirarlo, anótalo en Gastos como “Sueldo Maxi” para que quede registrado."
-              : "Este mes la ganancia no alcanza para el sueldo completo: retirarlo dejaría a la clínica en negativo."}
-          </p>
-        </div>
+        </>
       )}
     </div>
   );
