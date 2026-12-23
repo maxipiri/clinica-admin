@@ -1095,16 +1095,24 @@ export function LaboratorioClient({
       )}
 
       <style>{`
-        .lab-container { display: flex; flex-direction: column; gap: 1rem; }
+        .lab-container { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 
         /* Métricas */
-        .lab-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+        .lab-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
         .lab-metric { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.75rem; padding: 0.875rem 1rem; }
         .lab-metric--danger { border-color: hsl(0 84% 60% / 0.3); background: hsl(0 84% 60% / 0.04); }
         .lab-metric--danger .lab-metric-value { color: hsl(0 72% 42%); }
         .lab-metric-label { font-size: 0.75rem; color: hsl(var(--muted-foreground)); margin-bottom: 0.25rem; }
         .lab-metric-value { font-size: 1.25rem; font-weight: 700; color: hsl(var(--foreground)); }
         .lab-metric-value--money { font-size: 1rem; color: hsl(196 80% 32%); }
+
+        @media (max-width: 480px) {
+          .lab-metrics { gap: 0.5rem; }
+          .lab-metric { padding: 0.75rem 0.625rem; }
+          .lab-metric-label { font-size: 0.7rem; }
+          .lab-tab { flex: 1 1 auto; justify-content: center; padding: 0.625rem 0.375rem !important; font-size: 0.8125rem !important; }
+          .lab-tab svg { display: none; }
+        }
 
         /* Tabs */
         .lab-tabs { display: flex; gap: 0; border-bottom: 1px solid hsl(var(--border)); }
@@ -1134,16 +1142,16 @@ export function LaboratorioClient({
         @keyframes spin { to { transform: rotate(360deg); } }
 
         /* Órdenes grid */
-        .lab-orders-grid { display: grid; gap: 0.75rem; grid-template-columns: 1fr; align-items: start; }
-        @media (min-width: 768px) { .lab-orders-grid { grid-template-columns: repeat(2, 1fr); } }
+        .lab-orders-grid { display: grid; gap: 0.75rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+        @media (min-width: 768px) { .lab-orders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
         /* Order card */
         .lab-order-card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 0.875rem; padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; transition: box-shadow 0.15s; }
         .lab-order-card:hover { box-shadow: 0 4px 12px hsl(0 0% 0% / 0.07); }
         .lab-order-card--overdue { border-color: hsl(0 84% 60% / 0.35); background: hsl(0 84% 60% / 0.02); }
-        .lab-order-header { display: flex; align-items: center; justify-content: space-between; }
-        .lab-order-info { display: flex; align-items: center; gap: 0.375rem; }
-        .lab-order-actions { display: flex; gap: 0.375rem; }
+        .lab-order-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+        .lab-order-info { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; min-width: 0; }
+        .lab-order-actions { display: flex; gap: 0.375rem; flex-shrink: 0; }
         .lab-order-title { font-size: 0.9375rem; font-weight: 600; color: hsl(var(--foreground)); }
         .lab-order-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.8rem; color: hsl(var(--muted-foreground)); }
         .lab-order-dates { display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.8rem; color: hsl(var(--muted-foreground)); }
@@ -1175,7 +1183,7 @@ export function LaboratorioClient({
         .lab-billing-total { font-size: 1rem; font-weight: 700; color: hsl(196 80% 32%); }
         .lab-billing-count { font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
         .lab-billing-detail { padding: 0 1rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid hsl(var(--border)); padding-top: 0.75rem; }
-        .lab-billing-order-row { display: flex; justify-content: space-between; align-items: center; color: hsl(var(--muted-foreground)); }
+        .lab-billing-order-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; color: hsl(var(--muted-foreground)); }
         .lab-billing-total-row { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid hsl(var(--border)); padding-top: 0.5rem; color: hsl(var(--foreground)); }
         .lab-empty-billing { display: flex; flex-direction: column; align-items: center; gap: 0.625rem; padding: 3rem 1rem; color: hsl(var(--muted-foreground)); text-align: center; }
 
