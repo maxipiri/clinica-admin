@@ -132,7 +132,8 @@ export async function GET(request: Request) {
     ["Pagaron los pacientes este mes", summary.paid],
     ["Otros ingresos", summary.other_income],
     [`Comisión de la máquina (${CARD_FEE_LABEL} débito/crédito)`, -summary.card_fees],
-    ["Doctoras (su parte de lo que se pagó)", -summary.dentists],
+    ["Doctores (su parte de lo que se pagó)", -summary.dentists],
+    ["Descuentos hechos a doctores", summary.dentist_discounts],
     ["Laboratorio (lo que se le paga este mes)", -summary.lab],
     ["Insumos", -summary.supplies],
     ["Gastos (fijos y otros)", -summary.expenses],
@@ -141,6 +142,8 @@ export async function GET(request: Request) {
   const g = ws.addRow(["Le queda a la clínica", summary.clinic_keeps]);
   g.font = { bold: true };
   g.border = { top: { style: "thin" } };
+  ws.addRow(["Retiros personales (no son gasto de la clínica)", -summary.withdrawals]);
+  ws.addRow(["Queda en la clínica después de los retiros", summary.clinic_keeps - summary.withdrawals]);
   ws.addRow([]);
   ws.addRow(["De atenciones de este mes", summary.paid_from_month]);
   ws.addRow(["De saldos de meses anteriores", summary.paid_from_before]);
