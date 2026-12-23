@@ -17,6 +17,7 @@ export type TuuStatus = {
   matched: number;
   missing: TuuSale[]; // en la máquina, sin anotar
   extra: CardPayment[]; // anotados con tarjeta, no están en la máquina
+  skipped: number; // la TUU las informó, pero no son ventas válidas (anuladas, rechazadas o en efectivo)
 };
 
 function finDeMes(month: string) {
@@ -43,6 +44,7 @@ export async function getTuuStatus(month: string): Promise<TuuStatus> {
     matched: 0,
     missing: [],
     extra: [],
+    skipped: 0,
   };
   const { supabase, clinic_id } = await getClinicId();
   // La clave es de UNA clínica: ninguna otra cuenta puede ver estas ventas
@@ -51,7 +53,7 @@ export async function getTuuStatus(month: string): Promise<TuuStatus> {
   if (from > today) return { ...base, connected: true };
 
   try {
-    const [sales, paysRes] = await Promise.all([
+    const [{ sales, skipped }, paysRes] = await Promise.all([
       traerVentas(key, from, to),
       supabase
         .from("cash_movements")
@@ -86,6 +88,7 @@ export async function getTuuStatus(month: string): Promise<TuuStatus> {
       matched: c.matched.reduce((t, m) => t + m.sales.length, 0),
       missing: c.onlyTuu,
       extra: c.onlyApp,
+      skipped,
     };
   } catch (e) {
     return { ...base, connected: true, error: (e as Error).message };
