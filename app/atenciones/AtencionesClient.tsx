@@ -28,6 +28,7 @@ import {
   registerAppointmentPayment,
   voidAppointment,
   voidAppointmentPayment,
+  removeUnregisteredPayment,
 } from "@/app/actions/atenciones";
 import type {
   Appointment,
@@ -251,6 +252,20 @@ export function AtencionesClient({
         setPaymentTarget(null);
         router.refresh();
       }
+    });
+  }
+
+  /** El pago no está en la caja: se quita de lo cobrado y se abre "Abonar" para registrarlo bien. */
+  function fixUnregistered(a: Appointment, registered: number) {
+    setError(null);
+    startTransition(async () => {
+      const res = await removeUnregisteredPayment(a.id);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      setPaymentTarget({ ...a, paid_amount: registered });
+      router.refresh();
     });
   }
 
@@ -624,6 +639,22 @@ export function AtencionesClient({
                   </div>
                 </div>
 
+                {unregistered > 0 && (
+                  <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+                    <span>
+                      <b>{formatCLP(unregistered)}</b> figuran cobrados, pero no están en la caja (el pago se anuló).
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => fixUnregistered(a, registered)}
+                      className="rounded-md border border-amber-400 px-2.5 py-1 font-semibold hover:bg-white/60 dark:hover:bg-amber-900/40 disabled:opacity-50"
+                    >
+                      Corregir
+                    </button>
+                  </div>
+                )}
+
                 {/* Historial de abonos */}
                 {a.paid_amount > 0 && (
                   <div className="border-t border-border">
@@ -676,7 +707,7 @@ export function AtencionesClient({
                             {unregistered > 0 && (
                               <tr>
                                 <td className="py-1.5 text-muted-foreground" colSpan={2}>
-                                  Abono sin fecha registrada (sin medio de pago)
+                                  Dice cobrado, pero no está en la caja
                                 </td>
                                 <td className="py-1.5 text-right font-mono font-semibold">{formatCLP(unregistered)}</td>
                                 <td />
