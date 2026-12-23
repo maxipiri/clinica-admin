@@ -17,24 +17,14 @@ function currentMonthSantiago() {
 }
 
 export default async function LiquidacionesPage() {
-  let settlements: Settlement[] = [];
-  let dentists: Dentist[] = [];
-  let payouts: Payout[] = [];
   const currentMonth = currentMonthSantiago();
 
-  try {
-    const results = await Promise.allSettled([
-      getSettlements(),
-      getDentists(true),
-      getPayouts(),
-    ]);
-
-    if (results[0].status === "fulfilled") settlements = results[0].value ?? [];
-    if (results[1].status === "fulfilled") dentists = results[1].value ?? [];
-    if (results[2].status === "fulfilled") payouts = results[2].value ?? [];
-  } catch (err) {
-    console.error("Error loading /liquidaciones:", err);
-  }
+  // Si algo falla se muestra el aviso de error (app/error.tsx), no una lista vacía
+  const [settlements, dentists, payouts] = await Promise.all([
+    getSettlements(),
+    getDentists(true),
+    getPayouts(),
+  ]);
 
   return (
     <div className="space-y-4">
