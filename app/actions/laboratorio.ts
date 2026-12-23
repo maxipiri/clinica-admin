@@ -128,6 +128,11 @@ const statusSchema = z.object({
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
 
+/** Hoy en Chile (en UTC, después de las 21:00 ya sería mañana) */
+function todayCL(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+}
+
 /** Convierte "YYYY-MM" a "YYYY-MM-01" para guardar como date en Postgres */
 function monthToDate(month: string): string {
   return `${month}-01`;
@@ -146,12 +151,12 @@ export async function getLabs(onlyActive = true): Promise<Lab[]> {
     const { data, error } = await q;
     if (error) {
       console.warn("getLabs warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
     return data ?? [];
   } catch (err) {
     console.warn("getLabs error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -351,7 +356,7 @@ export async function getLabOrders(filters?: {
     const { data, error } = await q;
     if (error) {
       console.warn("getLabOrders warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
 
     // Categoría de cada orden: la de la atención que la creó (si existe)
@@ -367,7 +372,7 @@ export async function getLabOrders(filters?: {
       }
     }
 
-    const today = new Date().toISOString().split("T")[0];
+    const today = todayCL();
     return (data ?? []).map((o: any) => ({
       ...o,
       category: catByOrder.get(o.id) ?? guessCategory(o.work_type),
@@ -387,7 +392,7 @@ export async function getLabOrders(filters?: {
     }));
   } catch (err) {
     console.warn("getLabOrders error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -502,13 +507,14 @@ export async function getLabBillingSummary(): Promise<LabBillingSummary[]> {
     );
   } catch (err) {
     console.warn("getLabBillingSummary error:", err);
-    return [];
+    throw err;
   }
 }
 
-/** Registra el pago a un laboratorio por mes:
- *  - Marca órdenes del mes como pagadas
- *  - Crea egreso en caja
+/**
+ * Paga a un laboratorio las órdenes pendientes de un mes: crea el egreso en caja y
+ * las marca como pagadas. Se puede pagar más de una vez el mismo mes (si después se
+ * agregan órdenes): cada pago queda aparte y cubre solo lo que faltaba.
  */
 export async function payLabMonth(data: {
   lab_id: string;
@@ -520,52 +526,123 @@ export async function payLabMonth(data: {
   try {
     const { supabase, clinic_id, user_id } = await getClinicId();
 
-    // 1. Crear egreso en caja
+    const { data: due, error: dueErr } = await supabase
+      .from("lab_orders")
+      .select("id, lab_cost, labs(name)")
+      .eq("lab_id", data.lab_id)
+      .eq("billing_month", data.month)
+      .eq("lab_paid", false)
+      .is("voided_at", null)
+      .neq("status", "cancelled");
+    if (dueErr) return { error: dueErr.message };
+    const orders = (due ?? []) as any[];
+    const total = orders.reduce((t, o) => t + o.lab_cost, 0);
+    if (orders.length === 0 || total <= 0) return { error: "No hay órdenes por pagar en ese mes" };
+    if (total !== data.total) return { error: "Las órdenes cambiaron. Recarga la página y revisa el total." };
+
+    // 1. Egreso en caja
     const { data: movement, error: movErr } = await supabase
       .from("cash_movements")
       .insert({
         clinic_id,
         created_by: user_id,
-        date: new Date().toISOString().split("T")[0],
+        date: todayCL(),
         type: "expense",
-        amount: data.total,
+        amount: total,
         payment_method: data.method,
-        description: `Pago laboratorio — ${data.month.substring(0, 7)}`,
+        description: `Pago laboratorio ${orders[0].labs?.name ?? ""} — ${data.month.substring(0, 7)}`.replace("  ", " "),
       })
       .select("id")
       .single();
-
     if (movErr) return { error: movErr.message };
 
+    const undoCash = () =>
+      supabase
+        .from("cash_movements")
+        .update({ voided_at: new Date().toISOString(), void_reason: "No se pudo completar el pago al laboratorio" })
+        .eq("id", movement.id);
+
     // 2. Registrar el pago
-    const { error: payErr } = await supabase.from("lab_payments").upsert(
-      {
+    const { data: payment, error: payErr } = await supabase
+      .from("lab_payments")
+      .insert({
         clinic_id,
         lab_id: data.lab_id,
         month: data.month,
-        total: data.total,
+        total,
         method: data.method,
         notes: data.notes ?? null,
         cash_movement_id: movement.id,
         paid_at: new Date().toISOString(),
-      },
-      { onConflict: "clinic_id,lab_id,month" }
-    );
+      })
+      .select("id")
+      .single();
+    if (payErr) {
+      await undoCash();
+      return { error: payErr.message };
+    }
 
-    if (payErr) return { error: payErr.message };
-
-    // 3. Marcar las órdenes como pagadas
+    // 3. Marcar esas órdenes como pagadas con este pago
     const { error: ordErr } = await supabase
       .from("lab_orders")
-      .update({ lab_paid: true, lab_paid_at: new Date().toISOString() })
-      .eq("lab_id", data.lab_id)
-      .eq("billing_month", data.month)
-      .eq("lab_paid", false);
-
-    if (ordErr) return { error: ordErr.message };
+      .update({ lab_paid: true, lab_paid_at: new Date().toISOString(), lab_payment_id: payment.id })
+      .in("id", orders.map((o) => o.id));
+    if (ordErr) {
+      await supabase.from("lab_payments").update({ voided_at: new Date().toISOString() }).eq("id", payment.id);
+      await undoCash();
+      return { error: ordErr.message };
+    }
 
     revalidatePath("/laboratorio");
     revalidatePath("/caja");
+    revalidatePath("/dashboard");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Anula un pago a laboratorio: se anula el egreso y sus órdenes vuelven a quedar por pagar. */
+export async function voidLabPayment(id: string, reason: string): Promise<{ error: string | null }> {
+  try {
+    if (!reason.trim()) return { error: "El motivo es obligatorio" };
+    const { supabase } = await getClinicId();
+    const { data: p, error } = await supabase
+      .from("lab_payments")
+      .select("id, lab_id, month, cash_movement_id, voided_at")
+      .eq("id", id)
+      .single();
+    if (error || !p) return { error: "Pago no encontrado" };
+    if (p.voided_at) return { error: "Este pago ya estaba anulado" };
+
+    // Órdenes de este pago. Los pagos antiguos no guardaban el vínculo: se usan las del mes sin vínculo.
+    const { data: linked, error: linkErr } = await supabase.from("lab_orders").select("id").eq("lab_payment_id", id);
+    if (linkErr) return { error: linkErr.message };
+    const back = { lab_paid: false, lab_paid_at: null, lab_payment_id: null };
+    const { error: ordErr } = linked && linked.length > 0
+      ? await supabase.from("lab_orders").update(back).eq("lab_payment_id", id)
+      : await supabase
+          .from("lab_orders")
+          .update(back)
+          .eq("lab_id", p.lab_id)
+          .eq("billing_month", p.month)
+          .eq("lab_paid", true)
+          .is("lab_payment_id", null);
+    if (ordErr) return { error: ordErr.message };
+
+    const now = new Date().toISOString();
+    const { error: payErr } = await supabase.from("lab_payments").update({ voided_at: now }).eq("id", id);
+    if (payErr) return { error: payErr.message };
+    if (p.cash_movement_id) {
+      const { error: movErr } = await supabase
+        .from("cash_movements")
+        .update({ voided_at: now, void_reason: reason.trim() })
+        .eq("id", p.cash_movement_id);
+      if (movErr) return { error: movErr.message };
+    }
+    revalidatePath("/laboratorio");
+    revalidatePath("/caja");
+    revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {
     return { error: (e as Error).message };

@@ -1,6 +1,8 @@
 "use server";
 
 import { getClinicId } from "@/lib/supabase/clinic";
+import { getAppointments } from "@/app/actions/atenciones";
+import { getPaidIncomeIds, getTrackingStart } from "@/app/actions/saldo";
 import { revalidatePath } from "next/cache";
 import { computeDentistPay, effectivePayMode, completingPaymentId, dentistShareOfPayment } from "@/lib/dentist-pay";
 import { cardArrivalDate, isCardPayment } from "@/lib/card-fee";
@@ -102,7 +104,7 @@ export async function getSettlements(month?: string): Promise<Settlement[]> {
     const { data, error } = await q;
     if (error) {
       console.warn("getSettlements warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
 
     return (data ?? []).map((s: any) => ({
@@ -113,7 +115,7 @@ export async function getSettlements(month?: string): Promise<Settlement[]> {
     }));
   } catch (err) {
     console.warn("getSettlements error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -401,7 +403,7 @@ export async function paySettlement(data: {
     if (findErr || !s) return { error: "Liquidación no encontrada" };
 
     const dentistName = (s as any).dentists?.full_name ?? "Dentista";
-    const today = new Date().toISOString().split("T")[0];
+    const today = todaySantiago();
 
     // 1. Crear egreso en caja
     const { data: movement, error: movErr } = await supabase
@@ -468,11 +470,11 @@ export async function getPayouts(): Promise<Payout[]> {
     const { supabase } = await getClinicId();
     const { data, error } = await supabase
       .from("dentist_payouts")
-      .select("id, dentist_id, date, amount, payment_method, voided_at, dentists(full_name), dentist_payout_items(id)")
+      .select("id, dentist_id, date, amount, payment_method, cash_movement_id, voided_at, dentists(full_name), dentist_payout_items(id)")
       .order("date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(60);
-    if (error) return [];
+    if (error) throw new Error(error.message);
     return ((data ?? []) as any[]).map((p) => ({
       id: p.id,
       dentist_id: p.dentist_id,
@@ -480,12 +482,14 @@ export async function getPayouts(): Promise<Payout[]> {
       date: p.date,
       amount: p.amount,
       payment_method: p.payment_method,
-      method_label: METHOD_LABEL[p.payment_method] ?? p.payment_method,
+      method_label: p.cash_movement_id
+        ? METHOD_LABEL[p.payment_method] ?? p.payment_method
+        : "Pagado antes de usar la plataforma",
       items: (p.dentist_payout_items ?? []).length,
       voided: !!p.voided_at,
     }));
-  } catch {
-    return [];
+  } catch (err) {
+    throw err;
   }
 }
 
@@ -585,7 +589,7 @@ export async function payDentistItems(data: {
 }
 
 /** Anula un pago a doctor: se borra el egreso y lo que cubría vuelve a quedar pendiente. */
-export async function voidPayout(id: string): Promise<{ error: string | null }> {
+export async function voidPayout(id: string, reason?: string): Promise<{ error: string | null }> {
   try {
     const { supabase } = await getClinicId();
     const { data: p, error } = await supabase
@@ -597,12 +601,108 @@ export async function voidPayout(id: string): Promise<{ error: string | null }> 
     const now = new Date().toISOString();
     const { error: e1 } = await supabase.from("dentist_payouts").update({ voided_at: now }).eq("id", id);
     if (e1) return { error: e1.message };
-    await supabase.from("dentist_payout_items").delete().eq("payout_id", id);
+    const { error: e2 } = await supabase.from("dentist_payout_items").delete().eq("payout_id", id);
+    if (e2) return { error: e2.message };
     if (p.cash_movement_id) {
-      await supabase.from("cash_movements").update({ voided_at: now }).eq("id", p.cash_movement_id);
+      const { error: e3 } = await supabase
+        .from("cash_movements")
+        .update({ voided_at: now, void_reason: reason?.trim() || "Pago a doctor anulado" })
+        .eq("id", p.cash_movement_id);
+      if (e3) return { error: e3.message };
     }
     revalidatePath("/liquidaciones");
     revalidatePath("/caja");
+    revalidatePath("/dashboard");
+    return { error: null };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+// ─── Deudas de antes de empezar a llevar la cuenta del banco ─────────────────
+
+export type OldDebt = { dentist_id: string; name: string; amount: number; months: string[] };
+
+/** Pagos de pacientes anteriores al primer saldo anotado cuya parte del doctor sigue sin pagar. */
+async function unpaidBefore(tracking: string) {
+  const [appts, paidIds, settlements] = await Promise.all([getAppointments(), getPaidIncomeIds(), getSettlements()]);
+  const paid = new Set(paidIds);
+  // Liquidaciones del sistema anterior marcadas como pagadas: ese mes completo está al día
+  const closed = new Set(settlements.filter((s) => s.status === "paid").map((s) => `${s.dentist_id}|${s.month.slice(0, 7)}`));
+  return appts.flatMap((a) =>
+    a.payments
+      .filter(
+        (p) =>
+          p.date < tracking &&
+          p.dentist_share > 0 &&
+          !paid.has(p.id) &&
+          !closed.has(`${a.dentist_id}|${p.date.slice(0, 7)}`)
+      )
+      .map((p) => ({ appt: a, pay: p }))
+  );
+}
+
+export async function getOldDentistDebts(): Promise<OldDebt[]> {
+  const tracking = await getTrackingStart();
+  if (!tracking) return [];
+  const map = new Map<string, OldDebt>();
+  for (const { appt, pay } of await unpaidBefore(tracking)) {
+    const cur = map.get(appt.dentist_id) ?? {
+      dentist_id: appt.dentist_id,
+      name: appt.dentist_name ?? "Doctor",
+      amount: 0,
+      months: [],
+    };
+    cur.amount += pay.dentist_share;
+    const month = pay.date.slice(0, 7);
+    if (!cur.months.includes(month)) cur.months.push(month);
+    map.set(appt.dentist_id, cur);
+  }
+  return [...map.values()].sort((a, b) => b.amount - a.amount);
+}
+
+/**
+ * Marca como pagado lo antiguo de un doctor que ya se le pagó por fuera.
+ * NO crea egreso en caja: esa plata ya había salido antes de anotar el saldo del banco.
+ * Se puede deshacer en Pago a doctores → Anular este pago.
+ */
+export async function markOldDebtPaid(dentist_id: string): Promise<{ error: string | null }> {
+  try {
+    const { supabase, clinic_id, user_id } = await getClinicId();
+    const tracking = await getTrackingStart();
+    if (!tracking) return { error: "Primero anota el saldo del banco" };
+    const items = (await unpaidBefore(tracking)).filter((x) => x.appt.dentist_id === dentist_id);
+    if (items.length === 0) return { error: "No queda nada pendiente. Recarga la página." };
+
+    const { data: payout, error } = await supabase
+      .from("dentist_payouts")
+      .insert({
+        clinic_id,
+        created_by: user_id,
+        dentist_id,
+        date: todaySantiago(),
+        amount: items.reduce((t, x) => t + x.pay.dentist_share, 0),
+        payment_method: "other",
+        note: "Pagado por fuera, antes de anotar el saldo del banco",
+      })
+      .select("id")
+      .single();
+    if (error) return { error: error.message };
+
+    const { error: itemsErr } = await supabase.from("dentist_payout_items").insert(
+      items.map((x) => ({
+        clinic_id,
+        payout_id: payout.id,
+        income_movement_id: x.pay.id,
+        appointment_id: x.appt.id,
+        amount: x.pay.dentist_share,
+      }))
+    );
+    if (itemsErr) {
+      await supabase.from("dentist_payouts").update({ voided_at: new Date().toISOString() }).eq("id", payout.id);
+      return { error: itemsErr.message };
+    }
+    revalidatePath("/liquidaciones");
     revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {

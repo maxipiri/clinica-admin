@@ -34,7 +34,7 @@ export async function getCatalogAll(): Promise<TreatmentItem[]> {
       .order("name");
     if (error) {
       console.warn("getCatalogAll warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
     return (data ?? []).map((t: any) => ({
       ...t,
@@ -43,7 +43,7 @@ export async function getCatalogAll(): Promise<TreatmentItem[]> {
     }));
   } catch (err) {
     console.warn("getCatalogAll error:", err);
-    return [];
+    throw err;
   }
 }
 

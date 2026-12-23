@@ -3,6 +3,10 @@
 import { getClinicId } from "@/lib/supabase/clinic";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { voidAppointmentPayment } from "@/app/actions/atenciones";
+import { voidPayout } from "@/app/actions/liquidaciones";
+import { voidLabPayment } from "@/app/actions/laboratorio";
+import { PATIENT_INCOME_CATEGORY } from "@/lib/caja";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -25,6 +29,8 @@ export type CashMovement = {
   amount: number;
   payment_method: PaymentMethod;
   description: string;
+  /** Atención que pagó el paciente (si el movimiento es un abono) */
+  appointment_id: string | null;
   voided_at: string | null;
   void_reason: string | null;
   created_at: string;
@@ -156,7 +162,7 @@ export async function getMovementsByDate(
     let query = supabase
       .from("cash_movements")
       .select(
-        `id, date, type, category_id, amount, payment_method, description,
+        `id, date, type, category_id, amount, payment_method, description, appointment_id,
          voided_at, void_reason, created_at,
          cash_categories(name)`
       )
@@ -170,17 +176,18 @@ export async function getMovementsByDate(
     const { data, error } = await query;
     if (error) {
       console.warn("getMovementsByDate warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
 
     return (data ?? []).map((m: any) => ({
       ...m,
-      category_name: m.cash_categories?.name ?? null,
+      category_name:
+        m.type === "income" && m.appointment_id ? PATIENT_INCOME_CATEGORY : m.cash_categories?.name ?? null,
       cash_categories: undefined,
     }));
   } catch (err) {
     console.warn("getMovementsByDate error:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -218,7 +225,7 @@ export async function getDaySummary(date: string): Promise<DaySummary> {
     return { total_income, total_expense, by_method: byMethod, closing: closing ?? null };
   } catch (err) {
     console.warn("getDaySummary error:", err);
-    return { total_income: 0, total_expense: 0, by_method: byMethod, closing: null };
+    throw err;
   }
 }
 
@@ -251,7 +258,12 @@ export async function createMovement(
   }
 }
 
-/** Anula un movimiento (nunca borra). */
+/**
+ * Anula un movimiento (nunca borra). Si viene de otra sección, se anula también allá:
+ * - pago de un paciente → se descuenta de lo cobrado en su atención
+ * - pago a un doctor → lo que cubría vuelve a quedar pendiente
+ * - pago a un laboratorio → sus órdenes vuelven a quedar por pagar
+ */
 export async function voidMovement(
   id: string,
   reason: string
@@ -259,12 +271,34 @@ export async function voidMovement(
   try {
     if (!reason.trim()) return { error: "El motivo de anulación es obligatorio" };
     const { supabase } = await getClinicId();
+
+    const { data: mov, error: findErr } = await supabase
+      .from("cash_movements")
+      .select("id, type, appointment_id, voided_at")
+      .eq("id", id)
+      .single();
+    if (findErr || !mov) return { error: "Movimiento no encontrado" };
+    if (mov.voided_at) return { error: "Este movimiento ya estaba anulado" };
+
+    if (mov.type === "income" && mov.appointment_id) return voidAppointmentPayment(id, reason);
+    if (mov.type === "expense") {
+      const [payout, labPay] = await Promise.all([
+        supabase.from("dentist_payouts").select("id").eq("cash_movement_id", id).is("voided_at", null).maybeSingle(),
+        supabase.from("lab_payments").select("id").eq("cash_movement_id", id).is("voided_at", null).maybeSingle(),
+      ]);
+      if (payout.error) return { error: payout.error.message };
+      if (labPay.error) return { error: labPay.error.message };
+      if (payout.data) return voidPayout(payout.data.id, reason);
+      if (labPay.data) return voidLabPayment(labPay.data.id, reason);
+    }
+
     const { error } = await supabase
       .from("cash_movements")
       .update({ voided_at: new Date().toISOString(), void_reason: reason.trim() })
       .eq("id", id);
     if (error) return { error: error.message };
     revalidatePath("/caja");
+    revalidatePath("/dashboard");
     return { error: null };
   } catch (e) {
     return { error: (e as Error).message };

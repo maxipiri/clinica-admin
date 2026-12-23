@@ -47,6 +47,8 @@ export type BankStatus = {
   cash_in: number;
   cash_out: number;
   lines: BankLine[];
+  /** Primer mes en que se anotó el saldo del banco ("YYYY-MM-01"): desde ahí se llevan las cuentas */
+  tracking_from: string | null;
   checks: BankEntry[]; // últimos saldos anotados (para ver diferencias)
   /** Pagos con tarjeta que todavía no llegan a la cuenta (llegan al día hábil siguiente). */
   card_pending: { arrives: string; gross: number; fee: number }[];
@@ -66,6 +68,7 @@ const EMPTY: Omit<BankStatus, "ready"> = {
   cash_in: 0,
   cash_out: 0,
   lines: [],
+  tracking_from: null,
   checks: [],
   card_pending: [],
 };
@@ -88,7 +91,11 @@ export async function getBankStatus(): Promise<BankStatus> {
       .is("voided_at", null)
       .order("created_at", { ascending: false })
       .limit(200);
-    if (entErr) return { ready: false, ...EMPTY };
+    if (entErr) {
+      // Solo si falta la tabla se muestra como "sin activar"; otro error se avisa (no mostrar $0)
+      if (entErr.code === "42P01" || entErr.code === "PGRST205") return { ready: false, ...EMPTY };
+      throw new Error(entErr.message);
+    }
 
     const entries = (entriesData ?? []) as BankEntry[];
     const balances = entries.filter((e) => e.kind === "balance");
@@ -104,13 +111,14 @@ export async function getBankStatus(): Promise<BankStatus> {
     // porque llegan a la cuenta al día hábil siguiente.
     const [by, bm, bd] = base.date.split("-").map(Number);
     const cardFrom = new Date(Date.UTC(by, bm - 1, bd - 5)).toISOString().slice(0, 10);
-    const { data: movData } = await supabase
+    const { data: movData, error: movErr } = await supabase
       .from("cash_movements")
       .select("id, date, type, amount, payment_method, description, created_at")
       .is("voided_at", null)
       .or(`created_at.gt.${since},and(type.eq.income,payment_method.in.(debit,credit),date.gte.${cardFrom})`)
       .order("created_at", { ascending: false })
       .limit(1000);
+    if (movErr) throw new Error(movErr.message);
     const movs = (movData ?? []) as {
       id: string;
       date: string;
@@ -159,12 +167,14 @@ export async function getBankStatus(): Promise<BankStatus> {
           });
           continue;
         }
-        // Ya llegó: cuenta si llegó después del día en que se anotó el saldo,
-        // o si se registró después de anotarlo (pago anotado tarde).
-        if (!(arrives > base.date || afterBank(m.created_at))) continue;
+        // Ya llegó: cuenta solo si llegó después del día en que se anotó el saldo.
+        // Lo que llegó antes ya venía dentro de ese saldo, aunque se registre tarde.
+        if (arrives <= base.date) continue;
       } else {
         const counts = isCash ? afterCash(m.created_at) : afterBank(m.created_at);
         if (!counts) continue;
+        // Transferencia recibida antes del saldo pero anotada después: ya venía en ese saldo
+        if (!isCash && m.type === "income" && m.date < base.date) continue;
       }
       const sign = m.type === "income" ? 1 : -1;
       if (isCash) {
@@ -245,12 +255,29 @@ export async function getBankStatus(): Promise<BankStatus> {
       cash_in,
       cash_out,
       lines: lines.slice(0, 40),
+      tracking_from: await getTrackingStart(),
       checks: balances.slice(0, 5),
       card_pending,
     };
-  } catch {
-    return { ready: false, ...EMPTY };
+  } catch (err) {
+    console.warn("getBankStatus error:", err);
+    throw err;
   }
+}
+
+/** Primer día del mes en que se anotó por primera vez el saldo del banco (null si nunca). */
+export async function getTrackingStart(): Promise<string | null> {
+  const { supabase } = await getClinicId();
+  const { data, error } = await supabase
+    .from("bank_ledger")
+    .select("date")
+    .eq("kind", "balance")
+    .is("voided_at", null)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.date ? `${String(data.date).slice(0, 7)}-01` : null;
 }
 
 const entrySchema = z.object({
@@ -328,10 +355,11 @@ export async function getPaidIncomeIds(): Promise<string[]> {
       .select("income_movement_id, dentist_payouts!inner(voided_at)")
       .is("dentist_payouts.voided_at", null)
       .limit(5000);
-    if (error) return [];
+    if (error) throw new Error(error.message);
     return ((data ?? []) as any[]).map((d) => d.income_movement_id);
-  } catch {
-    return [];
+  } catch (err) {
+    console.warn("getPaidIncomeIds error:", err);
+    throw err;
   }
 }
 

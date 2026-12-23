@@ -47,12 +47,12 @@ export async function getPatients(search?: string): Promise<Patient[]> {
     const { data, error } = await q;
     if (error) {
       console.warn("getPatients warning:", error.message);
-      return [];
+      throw new Error(error.message);
     }
     return data ?? [];
   } catch (err) {
     console.warn("getPatients error:", err);
-    return [];
+    throw err;
   }
 }
 
