@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldCheck, Receipt, Users, UserRound, Tags, BarChart3, CreditCard, FlaskConical } from "lucide-react";
+import { ShieldCheck, Receipt, Users, UserRound, Tags, BarChart3, CreditCard, FlaskConical, DatabaseBackup } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -14,6 +14,7 @@ const items = [
   { href: "/pacientes", label: "Pacientes", desc: "Datos y celulares de los pacientes", icon: Users },
   { href: "/dentistas", label: "Dentistas", desc: "Doctores y sus porcentajes", icon: UserRound },
   { href: "/prestaciones", label: "Prestaciones", desc: "Tratamientos y precios", icon: Tags },
+  { href: "/respaldo", label: "Respaldo", desc: "Copias de todos tus datos", icon: DatabaseBackup },
 ];
 
 export default function AdminPage() {

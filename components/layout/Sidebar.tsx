@@ -17,6 +17,7 @@ import {
   ChevronDown,
   BarChart3,
   CreditCard,
+  DatabaseBackup,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +38,7 @@ export const adminItems = [
   { href: "/pacientes", label: "Pacientes", icon: Users },
   { href: "/dentistas", label: "Dentistas", icon: UserRound },
   { href: "/prestaciones", label: "Prestaciones", icon: Tags },
+  { href: "/respaldo", label: "Respaldo", icon: DatabaseBackup },
 ];
 
 export function Sidebar() {
