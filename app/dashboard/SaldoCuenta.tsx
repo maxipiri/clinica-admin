@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Landmark, Banknote, Trash2, Check, X, RefreshCw } from "lucide-react";
+import { Landmark, Banknote, Trash2, Check, X, RefreshCw, Lock } from "lucide-react";
 import { Monto, OjoMonto } from "@/components/MontosPrivados";
 import { usePlegado, BotonPlegar } from "@/components/Plegable";
 import { cn, formatCLP } from "@/lib/utils";
@@ -26,7 +26,7 @@ function when(iso: string) {
 }
 const num = (v: string) => Math.max(0, Math.round(Number(String(v).replace(/[.\s$]/g, "")) || 0));
 
-type Mode = null | "balance" | "deposit" | "cash";
+type Mode = null | "balance" | "deposit" | "cash" | "reserve";
 
 /**
  * Cuánto debería haber en la cuenta del banco ahora y cuánto efectivo falta depositar.
@@ -39,6 +39,7 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
   const [mode, setMode] = useState<Mode>(null);
   const [amount, setAmount] = useState("");
   const [cashAmount, setCashAmount] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [showLines, setShowLines] = useState(false);
@@ -51,6 +52,7 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
     setInfo(null);
     setAmount(m === "deposit" ? String(Math.max(0, s.cash)) : "");
     setCashAmount("");
+    setNote("");
   }
 
   function save() {
@@ -80,14 +82,17 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
       } else if (mode === "deposit") {
         const res = await addBankEntry({ kind: "deposit", amount: value, date: todayCL() });
         if (res.error) return setError(res.error);
+      } else if (mode === "reserve") {
+        const res = await addBankEntry({ kind: "reserve", amount: value, date: todayCL(), note });
+        if (res.error) return setError(res.error);
       }
       setMode(null);
       router.refresh();
     });
   }
 
-  function removeEntry(id: string) {
-    if (!confirm("¿Borrar este depósito?")) return;
+  function removeEntry(id: string, question = "¿Borrar este depósito?") {
+    if (!confirm(question)) return;
     startTransition(async () => {
       const res = await voidBankEntry(id);
       if (res.error) setError(res.error);
@@ -102,6 +107,8 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
           ? "¿Cuánto dice hoy tu cuenta del banco?"
           : mode === "deposit"
           ? "¿Cuánto efectivo depositaste en la cuenta?"
+          : mode === "reserve"
+          ? "¿Cuánta plata quieres apartar?"
           : "¿Cuánto efectivo tienes guardado ahora?"}
       </label>
       <input
@@ -113,6 +120,25 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
         placeholder="Ej: 512000"
         className={inputCls}
       />
+      {mode === "reserve" && (
+        <>
+          <label htmlFor="apartar-nota" className="block text-xs font-semibold text-foreground pt-1">
+            ¿Para qué es?
+          </label>
+          <input
+            id="apartar-nota"
+            type="text"
+            maxLength={200}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ej: arriendo de enero"
+            className={cn(inputCls, "font-sans")}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Sigue contando en la cuenta, pero se descuenta de &quot;Disponible para usar&quot;.
+          </p>
+        </>
+      )}
       {mode === "balance" && (
         <>
           <label className="block text-xs font-semibold text-foreground pt-1">
@@ -137,7 +163,7 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
         <button
           type="button"
           onClick={save}
-          disabled={isPending || amount === ""}
+          disabled={isPending || amount === "" || (mode === "reserve" && !note.trim())}
           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
         >
           <Check className="w-3.5 h-3.5" /> Guardar
@@ -272,7 +298,36 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
                 </button>
               </div>
 
+              {s.reserves.length > 0 && (
+                <div className="p-3 rounded-lg border border-border bg-muted/40 text-xs">
+                  <p className="font-semibold text-foreground flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5" /> Plata apartada
+                  </p>
+                  <ul className="divide-y divide-border">
+                    {s.reserves.map((r) => (
+                      <li key={r.id} className="flex items-center justify-between gap-2 py-1.5">
+                        <span className="min-w-0 break-words">{r.note}</span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-semibold">
+                            <Monto k="saldo" value={r.amount} />
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => removeEntry(r.id, "¿Soltar esta plata? Volverá a contar como disponible.")}
+                            className="py-1 font-semibold text-primary hover:underline disabled:opacity-50"
+                          >
+                            Soltar
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {form}
+              {!mode && error && <p className="text-xs text-rose-600">{error}</p>}
               {info && <p className="text-xs font-semibold text-sky-800 bg-sky-50 rounded-lg p-2">{info}</p>}
 
               {!mode && (
@@ -290,6 +345,13 @@ export function SaldoCuenta({ status }: { status: BankStatus }) {
                     className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-accent"
                   >
                     Contar efectivo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => open("reserve")}
+                    className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-accent"
+                  >
+                    Apartar plata
                   </button>
                   {s.lines.length > 0 && (
                     <button

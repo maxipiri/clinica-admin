@@ -14,6 +14,7 @@ export type VistaSimpleData = {
   cash: number; // efectivo por depositar
   owedDentists: { name: string; amount: number }[]; // se les debe (de plata que ya llegó)
   reserveProtesis: number; // prótesis en curso: lo del doctor que no cubre el saldo por cobrar
+  reserves: { id: string; note: string; amount: number }[]; // plata apartada a mano
   owedLabs: { name: string; amount: number }[]; // se le debe al laboratorio (cuentas por pagar)
   pendingCardNet: number; // lo que llega de la máquina (ya sin comisión)
   pendingCardArrives: string | null;
@@ -87,7 +88,8 @@ export function VistaSimple({
   const plata = data.bank + data.cash;
   const owedLab = data.owedLabs.reduce((t, l) => t + l.amount, 0);
   const owed = data.owedDentists.reduce((t, d) => t + d.amount, 0);
-  const noEsTuya = owed + data.reserveProtesis + owedLab;
+  const apartado = data.reserves.reduce((t, r) => t + r.amount, 0);
+  const noEsTuya = owed + data.reserveProtesis + owedLab + apartado;
   const disponible = plata - noEsTuya;
 
   const partes = [
@@ -102,6 +104,7 @@ export function VistaSimple({
     ...(data.reserveProtesis > 0
       ? [{ key: "pro", label: "Guardar para prótesis", value: data.reserveProtesis, color: AMBAR }]
       : []),
+    ...data.reserves.map((r) => ({ key: `ap-${r.id}`, label: `Apartado: ${r.note}`, value: r.amount, color: "#8b5e9f" })),
   ].filter((p) => p.value > 0);
   const total = Math.max(1, partes.reduce((t, p) => t + p.value, 0));
 

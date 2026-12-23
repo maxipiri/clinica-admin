@@ -185,6 +185,7 @@ export default async function DashboardPage({
       .sort((x, y) => y[1] - x[1])
       .map(([name, amount]) => ({ name, amount })),
     reserveProtesis: guardarProtesis,
+    reserves: bank.reserves.map((r) => ({ id: r.id, note: r.note ?? "Plata apartada", amount: r.amount })),
     owedLabs: [...labMap.entries()].filter(([, v]) => v > 0).map(([name, amount]) => ({ name, amount })),
     pendingCardNet: bank.card_pending.reduce((t, p) => t + p.gross - p.fee, 0),
     pendingCardArrives: bank.card_pending[0]?.arrives ?? null,
